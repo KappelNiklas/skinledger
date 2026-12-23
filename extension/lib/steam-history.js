@@ -1,4 +1,6 @@
-import { SourceError, parseSteamDate, request, sleep } from "./util.js";
+import { HEAD, SourceError, fingerprint, knownFrom, parseSteamDate, request, sleep } from "./util.js";
+import { maskText } from "./event-text.js";
+import { rarityColor } from "./steam-market.js";
 
 const START = "https://steamcommunity.com/my/inventoryhistory/";
 const APP = "730";
@@ -11,9 +13,10 @@ const text = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
 
 /** Liest `name = {…};` aus dem Quelltext der Seite. Strichpunkte und Klammern in Texten stören nicht. */
 export function readVariable(html, name) {
-  const start = html.search(new RegExp(`\\b${name}\\s*=\\s*[\\[{]`));
-  if (start < 0) return null;
-  const from = html.slice(start).search(/[[{]/) + start;
+  // Steht die Variable mehrfach da, etwa erst leer, zählt die letzte Zuweisung.
+  const last = [...html.matchAll(new RegExp(`\\b${name}\\s*=\\s*(?=[\\[{])`, "g"))].at(-1);
+  if (!last) return null;
+  const from = last.index + last[0].length;
   let depth = 0;
   let quoted = false;
   for (let i = from; i < html.length; i++) {
@@ -48,30 +51,40 @@ function signOf(node) {
 }
 
 /**
- * Zeilen einer Seite: [{ time, dateText, clockText, about, items: [{ name, icon, change }] }].
- * `change` ist positiv für Zugänge und negativ für Abgänge. Bei Artikeln, deren Beschreibung
- * Steam nicht mitliefert, ist `name` null.
+ * Eine Seite als `events`: [{ time, about, items: [{ name, change, context }] }], neueste zuerst.
+ * `change` ist positiv für Zugänge und negativ für Abgänge, `context` ist "16" für Artikel im
+ * Handelsschutz. Bei Artikeln, deren Beschreibung Steam nicht mitliefert, ist `name` null.
+ * `looks` enthält Bild und Farbe je Name und ob sich der Artikel verkaufen lässt.
  */
 export function parseHistory(html, descriptions) {
   const doc = new DOMParser().parseFromString(html, "text/html");
-  return [...doc.querySelectorAll(".tradehistoryrow")].map((row) => {
+  const looks = {};
+  const events = [...doc.querySelectorAll(".tradehistoryrow")].map((row) => {
     const clockText = text(row.querySelector(".tradehistory_timestamp"));
     const dateText = text(row.querySelector(".tradehistory_date")).replace(clockText, "").trim();
     const date = parseSteamDate(dateText);
     const clock = parseClock(clockText);
     if (date && clock) date.setHours(...clock);
     const items = [...row.querySelectorAll(".history_item")].map((node) => {
-      const { appid, classid, instanceid, amount } = (node.matches("[data-classid]") ? node : node.querySelector("[data-classid]") ?? node).dataset;
+      const { appid, classid, instanceid, contextid, amount } = node.dataset;
       const description = descriptions?.[appid]?.[`${classid}_${instanceid || 0}`];
-      return {
-        appid: appid ?? null,
-        name: description?.market_hash_name ?? null,
-        icon: description?.icon_url ?? null,
-        change: signOf(node.closest(".tradehistory_items")?.querySelector(".tradehistory_items_plusminus")) * (Number(amount) || 1),
-      };
+      const name = description?.market_hash_name || null;
+      if (name) looks[name] = { icon: description.icon_url ?? null, color: rarityColor(description), sellable: looks[name]?.sellable || description.marketable === 1 };
+      return { name, change: signOf(node.closest(".tradehistory_items")?.querySelector(".tradehistory_items_plusminus")) * (Number(amount) || 1), context: contextid ?? null };
     });
-    return { time: date?.getTime() ?? null, dateText, clockText, about: row.querySelector(".tradehistory_event_description"), items };
+    return { time: date?.getTime() ?? null, about: maskText(row.querySelector(".tradehistory_event_description")), items };
   });
+  if (events.some((e) => e.time === null)) throw new SourceError("Der Inventarverlauf enthält unlesbare Datumsangaben. Steam hat ihn vermutlich umgebaut.");
+  return { events, looks };
+}
+
+const printOf = (event) => fingerprint(JSON.stringify([event.time, event.about, event.items.map((i) => [i.name, i.change])]));
+
+function mergeLooks(older, newer) {
+  const looks = { ...older, ...newer };
+  // Im Handelsschutz gilt ein Artikel vorübergehend als unverkäuflich.
+  for (const name of Object.keys(newer)) if (older[name]?.sellable && !newer[name].sellable) looks[name] = { ...newer[name], sellable: true };
+  return looks;
 }
 
 function check(res) {
@@ -84,36 +97,66 @@ function check(res) {
   if (!res.ok) throw new SourceError(`Der Steam-Inventarverlauf antwortet mit Fehler ${res.status}.`);
 }
 
-/**
- * Lädt den Inventarverlauf für CS, neueste Einträge zuerst, so wie es Steams eigene Seite mit
- * dem Knopf „Mehr laden“ macht. Bricht das Laden ab, kommen die bisherigen Einträge samt `error`.
- */
-export async function loadInventoryHistory({ signal, onProgress = () => {}, onWait = () => {}, onPage = () => {}, fetchFn, pauseMs = PAUSE_MS, blockedMs = BLOCKED_MS }) {
-  const open = (url, headers) => request(url, { credentials: "include", headers, signal }, fetchFn);
+/** Steams Verlaufsseite für CS. Sie nennt die eigene Profiladresse, über die es dann weitergeht. */
+async function openHistory(open) {
   const query = `?l=english&app%5B%5D=${APP}`;
   let res = await open(START + query);
   check(res);
-  // Steam leitet von /my/ auf das eigene Profil um. Dabei kann der Spielfilter verloren gehen.
   const page = new URL(res.url || START);
   if (!/\/inventoryhistory\/?$/.test(page.pathname)) throw new SourceError("Steam hat statt des Inventarverlaufs eine andere Seite geöffnet.");
   const base = page.origin + page.pathname.replace(/\/?$/, "/");
+  // Steam leitet von /my/ auf das eigene Profil um. Dabei kann der Spielfilter verloren gehen.
   if (res.url && !page.searchParams.has("app[]")) {
     res = await open(base + query);
     check(res);
   }
   const html = await res.text();
-  const items = parseHistory(html, readVariable(html, "g_rgHistoryInventory"));
-  let cursor = readVariable(html, "g_historyCursor");
-  if (!items.length && !/inventory_history|tradehistory/.test(html)) {
+  if (!/inventory_history|tradehistory/.test(html)) {
     throw new SourceError("Der Inventarverlauf sieht anders aus als erwartet. Steam hat ihn vermutlich umgebaut.");
   }
-  onPage({ html }, items);
-  onProgress(items.length);
+  return { base, html };
+}
 
+/**
+ * Lädt den Inventarverlauf für CS, neueste Einträge zuerst, so wie es Steams eigene Seite mit
+ * dem Knopf „Mehr laden“ macht. Ergebnis: { events, looks, older, fresh, error }. `older` ist
+ * die Stelle, ab der ältere Einträge noch fehlen, null heißt: bis zum Anfang geladen. Ohne
+ * `fresh` ist das Laden gescheitert, bevor die neuesten Einträge lückenlos da waren.
+ *
+ * Mit `known` (einem früheren Ergebnis) wird nur geladen, was seitdem dazukam oder damals noch
+ * fehlte. `save` bekommt jeden brauchbaren Zwischenstand, damit nach einem Abbruch nichts
+ * von vorn beginnt.
+ */
+export async function loadInventoryHistory({ signal, onProgress = () => {}, onWait = () => {}, onPage = () => {}, save = async () => {}, known, fetchFn, pauseMs = PAUSE_MS, blockedMs = BLOCKED_MS }) {
+  const open = (url, headers) => request(url, { credentials: "include", headers, signal }, fetchFn);
+  const { base, html } = await openHistory(open);
+  let { events, looks } = parseHistory(html, readVariable(html, "g_rgDescriptions") ?? readVariable(html, "g_rgHistoryInventory"));
+  let cursor = readVariable(html, "g_historyCursor");
   const sessionid = html.match(/g_sessionID\s*=\s*"([^"]+)"/)?.[1];
+  onPage({ html }, events);
+  if (events.some((e) => e.items.some((i) => !i.name))) {
+    // Ohne Namen sind die Einträge wertlos. Von jetzt an nachgeladen liefert Steam sie mit Beschreibung.
+    [events, looks, cursor] = [[], {}, { time: Math.floor(Date.now() / 1000), time_frac: 0, s: "0" }];
+  }
+
+  const head = (known?.events ?? []).slice(0, HEAD).map(printOf);
+  let joined = !head.length;
   try {
-    for (let count = 0; cursor; count++) {
+    for (let count = 0; ; count++) {
+      if (!joined) {
+        const at = knownFrom(events.map(printOf), { head });
+        if (at >= 0) {
+          joined = true;
+          events = [...events.slice(0, at), ...known.events];
+          looks = mergeLooks(known.looks, looks);
+          cursor = known.older;
+        }
+      }
+      onProgress(events.length);
+      if (!cursor) return { events, looks, older: null, fresh: true, error: null };
       if (count >= MAX_PAGES) throw new SourceError(`Nach ${MAX_PAGES} Seiten angehalten.`);
+      if (joined) await save({ events, looks, older: cursor });
+
       const params = new URLSearchParams({ ajax: "1", l: "english", "app[]": APP });
       for (const [key, value] of Object.entries(cursor)) params.set(`cursor[${key}]`, value);
       if (sessionid) params.set("sessionid", sessionid);
@@ -127,16 +170,14 @@ export async function loadInventoryHistory({ signal, onProgress = () => {}, onWa
       check(more);
       const data = await more.json().catch(() => null);
       if (!data?.success) throw new SourceError("Steam hat ältere Einträge des Inventarverlaufs nicht geliefert.");
-      const rows = parseHistory(data.html ?? "", data.descriptions);
-      onPage(data, rows);
-      items.push(...rows);
-      onProgress(items.length);
-      const next = data.cursor ?? null;
-      if (next && JSON.stringify(next) === JSON.stringify(cursor)) throw new SourceError("Steam liefert keine älteren Einträge mehr.");
-      cursor = next;
+      if (data.cursor && JSON.stringify(data.cursor) === JSON.stringify(cursor)) throw new SourceError("Steam liefert keine älteren Einträge mehr.");
+      const page = parseHistory(data.html ?? "", data.descriptions);
+      onPage(data, page.events);
+      events = [...events, ...page.events];
+      looks = mergeLooks(page.looks, looks);
+      cursor = data.cursor ?? null;
     }
   } catch (error) {
-    return { items, total: null, error };
+    return { events, looks, older: cursor, fresh: joined, error };
   }
-  return { items, total: items.length, error: null };
 }

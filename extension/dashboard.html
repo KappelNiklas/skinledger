@@ -107,13 +107,20 @@
     <section id="inventory-empty" hidden><h3>Inventar noch nicht geladen</h3><p id="inventory-reason"></p></section>
     <div class="view" id="inventory-content">
       <section class="feature">
-        <p class="label" id="inventory-label"></p>
+        <div class="section-head">
+          <p class="label" id="inventory-label"></p>
+          <fieldset class="segmented" id="inventory-modes">
+            <legend class="sr">Was die Linie zeigt</legend>
+            <label><input type="radio" name="inventory-mode" value="real"><span>Wie es war</span></label>
+            <label><input type="radio" name="inventory-mode" value="same"><span>Nur heutige Artikel</span></label>
+          </fieldset>
+        </div>
         <div class="hero-row">
           <p class="hero" id="inventory-total"></p>
           <p id="inventory-delta"></p>
         </div>
         <div class="chart" id="inventory-chart"></div>
-        <p class="sub">Zeigt, was die Artikel, die du heute besitzt, früher wert waren. Käufe und Verkäufe verändern die Linie deshalb nicht, nur die Preise.</p>
+        <p class="sub" id="inventory-explain"></p>
         <details><summary>Als Tabelle anzeigen</summary><div class="scroll numbers" id="inventory-table"></div></details>
       </section>
 
@@ -124,6 +131,17 @@
         <section><h3>Am stärksten gefallen</h3><ul class="movers" id="losers"></ul></section>
       </div>
       <ul class="notes" id="inventory-notes"></ul>
+    </div>
+
+    <div class="view" id="past" hidden>
+      <div class="section-head">
+        <h2 id="past-title" aria-live="polite"></h2>
+        <label class="day-field">Tag <input type="date" id="past-day"></label>
+      </div>
+      <dl class="tiles boxed" id="past-tiles"></dl>
+      <ul class="notes" id="past-notes"></ul>
+      <ul class="cards" id="past-list"></ul>
+      <button type="button" id="past-more" class="quiet more" hidden>Mehr anzeigen</button>
     </div>
   </div>
 
@@ -150,8 +168,8 @@
       </select>
     </div>
     <p class="sub" id="skin-summary"></p>
-    <ul id="skin-list"></ul>
-    <button type="button" id="skin-more" class="quiet" hidden>Mehr anzeigen</button>
+    <ul class="cards" id="skin-list"></ul>
+    <button type="button" id="skin-more" class="quiet more" hidden>Mehr anzeigen</button>
   </div>
 </main>
 

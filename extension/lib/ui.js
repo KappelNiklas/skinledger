@@ -31,13 +31,20 @@ export const tableParts = (head, rows) =>
 
 export const textRow = (cells) => el("tr", {}, ...cells.map((textContent) => el("td", { textContent })));
 
-/** Änderung mit Pfeil, damit die Richtung nicht nur an der Farbe hängt. */
+/** Kennzahl für eine `dl`: [Bezeichnung, Wert, kleiner Zusatz]. */
+export function tile([label, value, note]) {
+  const dd = el("dd", {}, value);
+  if (note) dd.append(el("small", {}, note));
+  return el("div", {}, el("dt", { textContent: label }), dd);
+}
+
+/** Änderung mit Pfeil, damit die Richtung nicht nur an der Farbe hängt. Ohne `ratio` nur der Betrag. */
 export function delta(diff, ratio, { chip = false } = {}) {
   const dir = Math.round(diff) > 0 ? "up" : Math.round(diff) < 0 ? "down" : "flat";
   const arrow = { up: "▲", down: "▼", flat: "■" }[dir];
   return el("span", { className: `delta ${dir}${chip ? " chip" : ""}` },
     el("span", { className: "arrow", textContent: arrow, ariaHidden: "true" }),
-    `${signed(diff)} (${percent(ratio)})`);
+    ratio === null ? signed(diff) : `${signed(diff)} (${percent(ratio)})`);
 }
 
 /** "AK-47 | Redline (Field-Tested)" -> Waffe, Name und Zustand für getrennte Zeilen. */

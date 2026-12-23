@@ -111,6 +111,9 @@ export async function loadPrice(name, { offer = null, ...options } = {}) {
   return { at, offer, ...compact(rows, at) };
 }
 
+/** Unter 20 US-Cent lohnt sich kein eigener Abruf, dort gilt für früher das heutige Angebot. */
+export const isCheap = (offer) => offer > 0 && offer < 20;
+
 /** Vorher hat CSFloat keinen neuen Verkaufstag. */
 export const isFresh = (price, now = Date.now()) => now - price.at < 20 * HOUR;
 

@@ -27,9 +27,9 @@ function columnPath(x, w, near, far, round, dir) {
 
 /**
  * Auswahl per Maus oder Pfeiltasten. `indexAt(x)` übersetzt eine x-Position in einen
- * Index (-1 = keiner), `onSelect(i)` hebt ihn hervor.
+ * Index (-1 = keiner), `onSelect(i)` hebt ihn hervor. `onPick(i)` folgt auf Klick oder Enter.
  */
-function interactive(root, count, indexAt, onSelect) {
+function interactive(root, count, indexAt, onSelect, onPick) {
   let active = -1;
   const select = (i) => {
     if (i === active) return;
@@ -40,7 +40,12 @@ function interactive(root, count, indexAt, onSelect) {
   root.addEventListener("pointerleave", () => select(-1));
   root.addEventListener("focus", () => root.matches(":focus-visible") && select(count - 1));
   root.addEventListener("blur", () => select(-1));
+  if (onPick) {
+    const xOf = (e) => e.clientX - root.getBoundingClientRect().left;
+    root.addEventListener("click", (e) => indexAt(xOf(e)) >= 0 && onPick(indexAt(xOf(e))));
+  }
   root.addEventListener("keydown", (e) => {
+    if (onPick && active >= 0 && e.key === "Enter") return onPick(active);
     const next = { ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: count - 1 }[e.key];
     if (next === undefined) return;
     e.preventDefault();
@@ -135,9 +140,10 @@ function markerShape(kind, x, y) {
  * Preis- oder Wertverlauf. `points`: [{ day, value }], aufsteigend, Tage seit 1970.
  * `markers`: [{ day, kind, value }] sitzen auf dem tatsächlich gezahlten Betrag.
  * `reference` (ein Betrag) zeichnet eine gestrichelte Vergleichslinie. Die Achse
- * beginnt nicht bei null, weil es um die Veränderung geht.
+ * beginnt nicht bei null, weil es um die Veränderung geht. `picked` markiert einen Tag,
+ * `onPick(day)` meldet den angeklickten.
  */
-export function drawLine(host, { points, markers = [], reference, formatAxis, onHover, label, height: plot = 240 }) {
+export function drawLine(host, { points, markers = [], reference, picked, formatAxis, onHover, onPick, label, height: plot = 240 }) {
   const width = Math.max(280, host.clientWidth);
   const right = 12;
   const first = points[0].day;
@@ -195,6 +201,13 @@ export function drawLine(host, { points, markers = [], reference, formatAxis, on
   };
   const shown = visible.map((m) => ({ ...m, at: nearest(m.day) }));
   const dot = (attrs) => svg("circle", { r: 4.5, fill: "var(--line-series)", stroke: "var(--card)", "stroke-width": 2, ...attrs });
+  if (picked >= first && picked < last) {
+    const at = x(picked);
+    root.append(
+      svg("line", { x1: at, x2: at, y1: TOP, y2: TOP + plot, stroke: "var(--muted)", "stroke-dasharray": "3 4" }),
+      dot({ cx: at, cy: y(points[nearest(picked)].value), r: 6, fill: "var(--text)" }));
+  }
+  if (onPick) root.classList.add("pickable");
   root.append(dot({ cx: x(last), cy: y(points.at(-1).value) }));
   for (const m of shown) root.append(markerShape(m.kind, x(points[m.at].day), y(m.value)));
 
@@ -213,7 +226,7 @@ export function drawLine(host, { points, markers = [], reference, formatAxis, on
     cursor.setAttribute("cy", y(points[i].value));
     const box = root.getBoundingClientRect();
     onHover(points[i], box.left + px, box.top + TOP, shown.filter((m) => m.at === i));
-  });
+  }, onPick && ((i) => onPick(points[i].day)));
   host.replaceChildren(root);
 }
 

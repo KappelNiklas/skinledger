@@ -1,7 +1,7 @@
-import { SOURCES, forgetMarks, syncInventory, syncRates, syncSource, toCash, toEntries } from "./lib/ledger.js";
-import { buildSeries, converter, isFresh, isStale, loadPrice } from "./lib/prices.js";
+import { SOURCES, forgetMarks, syncHistory, syncInventory, syncRates, syncSource, toCash, toEntries } from "./lib/ledger.js";
+import { buildSeries, converter, isCheap, isFresh, isStale, loadPrice } from "./lib/prices.js";
 import { buildSkins } from "./lib/portfolio.js";
-import { recordStock } from "./lib/stock.js";
+import { buildPast } from "./lib/stock.js";
 import { blockedSites, needsReload, openExtensionPage } from "./lib/install.js";
 import { SourceError, sleep } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
@@ -16,10 +16,12 @@ const PRICE_PAUSE_MS = 700;
 const RENDER_EVERY_MS = 4000;
 
 const state = {
-  ledger: {}, rates: {}, ratesError: null, inventory: null, stock: null, priceError: null, blocked: [], outdated: false, mode: "spent",
+  ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, mode: "spent",
   // Verkaufsverläufe in Dollar wie gespeichert, daraus berechnete Preise in Euro für die Anzeige.
   rawPrices: {}, prices: {},
   entries: [], cash: [], skins: [],
+  // Frühere Bestände, siehe buildPast. null, solange der Inventarverlauf fehlt.
+  past: null,
 };
 const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: renderSkins };
 const activeView = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "ausgaben");
@@ -34,6 +36,7 @@ function renderStatus() {
     return problem(s.name, error + (entries.length ? " Angezeigt wird, was bisher geladen ist." : ""));
   });
   if (state.inventory?.error) problems.push(problem("Inventar", state.inventory.error));
+  if (state.history?.error) problems.push(problem("Inventarverlauf", state.history.error));
   if (state.ratesError) problems.push(problem("Wechselkurse", state.ratesError));
   if (state.priceError) problems.push(problem("Preisverläufe", state.priceError));
   if (state.outdated || state.blocked.length) {
@@ -69,21 +72,24 @@ function rebuild() {
   state.cash = toCash(state.ledger, state.rates);
   const both = (field) => ({ ...state.ledger.csfloat?.[field], ...state.ledger.market?.[field] });
   state.skins = buildSkins(state.entries, state.inventory?.items, both("icons"), both("colors"));
+  state.past = buildPast(state.history, state.inventory?.floatPrices);
   toEur = converter(state.rates);
   state.prices = {};
-  for (const { name } of state.skins) updateSeries(name);
+  for (const name of new Set([...state.skins.map((s) => s.name), ...(state.past?.looks.keys() ?? [])])) updateSeries(name);
   render();
 }
 
+const offerOf = (name) => state.inventory?.floatPrices?.[name];
+
 /** Auch ohne Verlauf ist über das günstigste Angebot schon ein heutiger Preis bekannt. */
 function updateSeries(name) {
-  const series = buildSeries(state.rawPrices[name], state.inventory?.floatPrices?.[name], toEur);
+  const series = buildSeries(state.rawPrices[name], offerOf(name), toEur);
   if (series) state.prices[name] = series;
   else delete state.prices[name];
 }
 
 async function fetchPrice(name) {
-  const raw = await loadPrice(name, { offer: state.inventory?.floatPrices?.[name] });
+  const raw = await loadPrice(name, { offer: offerOf(name) });
   state.rawPrices[name] = raw;
   updateSeries(name);
   await store.set({ [PRICE_KEY + name]: raw });
@@ -91,7 +97,7 @@ async function fetchPrice(name) {
 
 /** Wer einen Skin öffnet, sieht einen aktuellen Verlauf, auch wenn der eigentlich noch reichen würde. */
 async function refreshPrice(name) {
-  if (pricing || !state.rawPrices[name] || isFresh(state.rawPrices[name])) return;
+  if (pricing || (state.rawPrices[name] && isFresh(state.rawPrices[name]))) return;
   try {
     await fetchPrice(name);
     refreshDetail();
@@ -101,15 +107,25 @@ async function refreshPrice(name) {
   }
 }
 
-/** Lädt fehlende oder veraltete Preisverläufe nacheinander, das Inventar zuerst. */
+/**
+ * Lädt fehlende oder veraltete Preisverläufe nacheinander: das Inventar zuerst, dann früher
+ * Gekauftes, zuletzt was nur im Inventarverlauf vorkommt. Bei Letzterem zählen nur vergangene
+ * Tage, deshalb reicht einmal.
+ */
 async function loadPrices({ onlyMissing = false } = {}) {
   if (pricing) return;
   const last = (skin) => skin.buys.at(-1)?.time ?? 0;
-  const stale = ({ name, owned }) => isStale(state.rawPrices[name], { offer: state.inventory?.floatPrices?.[name], owned: owned > 0 });
-  const queue = [...state.skins]
+  const missing = (name) => !state.rawPrices[name];
+  const stale = ({ name, owned }) => isStale(state.rawPrices[name], { offer: offerOf(name), owned: owned > 0 });
+  const skins = [...state.skins]
     .sort((a, b) => Boolean(b.owned) - Boolean(a.owned) || last(b) - last(a))
-    .filter((skin) => (onlyMissing ? !state.rawPrices[skin.name] : stale(skin)))
+    .filter((skin) => (onlyMissing ? missing(skin.name) : stale(skin)))
     .map((s) => s.name);
+  const tracked = new Set(state.skins.map((s) => s.name));
+  const past = [...(state.past?.looks.keys() ?? [])]
+    .filter((name) => !tracked.has(name) && missing(name) && !isCheap(offerOf(name)))
+    .sort((a, b) => (offerOf(b) ?? 0) - (offerOf(a) ?? 0));
+  const queue = [...skins, ...past];
   if (!queue.length) return;
   pricing = true;
   state.priceError = null;
@@ -147,7 +163,7 @@ async function sync() {
   $("sync").disabled = true;
   $("sync").textContent = "Lädt …";
   document.body.classList.add("stale");
-  const names = Object.fromEntries([...SOURCES.map((s) => [s.id, s.name]), ["inventory", "Inventar"]]);
+  const names = Object.fromEntries([...SOURCES.map((s) => [s.id, s.name]), ["history", "Inventarverlauf"], ["inventory", "Inventar"]]);
   const lines = Object.fromEntries(Object.entries(names).map(([id, name]) => [id, el("li", { className: "busy", textContent: `${name}: lädt …` })]));
   const done = (id, ok) => {
     lines[id].className = ok ? "ok" : "bad";
@@ -168,13 +184,22 @@ async function sync() {
       await store.set({ ledger: state.ledger });
       done(id, !state.ledger[id].error);
     }));
-    const traded = [...new Set(["market", "csfloat"].flatMap((id) => (state.ledger[id]?.entries ?? []).map((e) => e.name)))];
-    // Unvollständig geladen sähe ein Inventar so aus, als wären Artikel verschwunden.
-    const whole = (inventory) => inventory?.items && !inventory.error && !inventory.protectedMissing;
-    if (!state.stock && whole(state.inventory)) state.stock = recordStock(null, state.inventory.items, state.inventory.syncedAt);
-    state.inventory = await syncInventory(state.inventory, traded, { fallbackId: state.ledger.csfloat?.steamId });
-    if (whole(state.inventory)) state.stock = recordStock(state.stock, state.inventory.items, state.inventory.syncedAt);
-    await store.set({ inventory: state.inventory, stock: state.stock });
+    const started = Date.now();
+    state.history = await syncHistory(state.history, {
+      onProgress: (n) => (lines.history.textContent = `Inventarverlauf: ${num(n)} Einträge geladen …`),
+      onWait: () => (lines.history.textContent = "Inventarverlauf: Steam bremst kurz, gleich geht es weiter …"),
+      save: (part) => store.set({ history: { ...state.history, ...part } }),
+    });
+    await store.set({ history: state.history });
+    done("history", !state.history.error);
+    const traded = ["market", "csfloat"].flatMap((id) => (state.ledger[id]?.entries ?? []).map((e) => e.name));
+    state.inventory = await syncInventory(state.inventory, [...new Set([...traded, ...Object.keys(state.history.looks)])], { fallbackId: state.ledger.csfloat?.steamId });
+    // Frühere Bestände werden vom Inventar aus zurückgerechnet. Das geht nur, wenn beide zusammenpassen.
+    const together = state.history.syncedAt >= started && state.inventory.syncedAt >= started;
+    if (together && (!state.inventory.protectedMissing || !state.history.stock)) {
+      state.history.stock = { at: state.inventory.syncedAt, items: state.inventory.items };
+    }
+    await store.set({ inventory: state.inventory, history: state.history });
     done("inventory", !state.inventory.error);
     try {
       state.rates = await syncRates(state.ledger, state.rates);
@@ -246,16 +271,17 @@ async function start() {
   initSpending(state, () => store.set({ mode: state.mode }));
   initSkins(state, refreshPrice);
   const saved = await store.get(null);
-  Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, stock: saved.stock ?? null, mode: saved.mode ?? "spent" });
+  Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent" });
   for (const [key, raw] of Object.entries(saved)) {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;
   }
-  // Bis Version 0.4.1 lagen hier Steam-Preise.
-  await store.remove(Object.keys(saved).filter((key) => key.startsWith("price:")));
+  // Reste älterer Versionen: Steam-Preise und der selbst geführte Bestand vor dem Inventarverlauf.
+  await store.remove(Object.keys(saved).filter((key) => key.startsWith("price:") || key === "stock"));
   rebuild();
   // Nach dem Öffnen gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt.
   if (state.outdated) return;
-  if (saved.syncing || (state.entries.length && saved.schema !== SCHEMA)) sync();
+  const incomplete = state.entries.length && (saved.schema !== SCHEMA || !saved.history);
+  if (saved.syncing || incomplete) sync();
   else loadPrices({ onlyMissing: true });
 }
 

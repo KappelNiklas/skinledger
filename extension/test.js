@@ -5,6 +5,7 @@ import { loadTrades, loadTransactions, normalizeTrade } from "./lib/csfloat.js";
 import { loadInventoryHistory } from "./lib/steam-history.js";
 import { historyReport, historyShape } from "./lib/history-report.js";
 import { loadInventory } from "./lib/inventory.js";
+import { realEvents } from "./lib/stock.js";
 import { manifestOnDisk } from "./lib/install.js";
 
 const $ = (id) => document.getElementById(id);
@@ -80,25 +81,26 @@ async function runHistory(card, signal) {
     signal, onProgress: (n) => card.setProgress(n, null), onPage: shape.add,
     onWait: () => card.setStatus("busy", "Steam bremst gerade kurz. Es geht gleich von allein weiter …"),
   });
-  // Das heutige Inventar ist nur eine Gegenprobe: Rückwärts gerechnet muss am Anfang nichts übrig bleiben.
-  const inventory = await loadInventory({ signal, fallbackId: (await chrome.storage.local.get("ledger")).ledger?.csfloat?.steamId }).catch((error) => {
+  // Gegenprobe: Vom heutigen Inventar aus rückwärts gerechnet muss alles aufgehen.
+  const { ledger } = await chrome.storage.local.get("ledger");
+  const inventory = await loadInventory({ signal, fallbackId: ledger?.csfloat?.steamId }).catch((error) => {
     if (error.name === "AbortError") return null;
     return { items: null, error: messageOf(error) };
   });
   const stock = inventory?.items && Object.fromEntries(inventory.items.map((i) => [i.name, i.count]));
-  const { ledger } = await chrome.storage.local.get("ledger");
-  const report = historyReport(result.items, { stock, protectedMissing: inventory?.protectedMissing, ledger });
-  finish(card, [result]);
-  const changes = result.items.flatMap((e) => e.items.map((i) => ({ date: e.time && new Date(e.time), name: i.name ?? "(ohne Namen)", kind: i.change > 0 ? "in" : i.change < 0 ? "out" : "unknown", change: i.change })));
+  const report = historyReport(result.events, { stock, protectedMissing: inventory?.protectedMissing, ledger });
+  const loaded = { items: result.events, total: result.older ? null : result.events.length, error: result.error };
+  finish(card, [loaded]);
+  const changes = realEvents(result.events).events.flatMap((e) => e.items.map((i) => ({ date: new Date(e.time), name: i.name, kind: i.change > 0 ? "in" : "out", change: i.change })));
   const total = (kind) => changes.filter((c) => c.kind === kind).reduce((n, c) => n + Math.abs(c.change), 0);
-  const missing = report.rewind && Object.values(report.rewind.missing).reduce((a, b) => a + b, 0);
+  const open = report.check && Object.values(report.check.missing).reduce((a, b) => a + b, 0);
   card.show([
-    ["Ereignisse", num(result.items.length)],
+    ["Ereignisse", num(result.events.length)],
     ["Zugänge / Abgänge", `${num(total("in"))} / ${num(total("out"))} Artikel`],
     ["Ältestes Ereignis", day(dateRange(changes).oldest)],
-    ["Gegenprobe mit dem Inventar", missing === null ? "nicht möglich" : missing ? `${num(missing)} Artikel ohne Herkunft` : "geht auf"],
+    ["Gegenprobe mit dem Inventar", open === null ? "nicht möglich" : open ? `${num(open)} Artikel passen nicht` : "geht auf"],
   ], changes, (c) => num(Math.abs(c.change)), "Anzahl");
-  return { ...summary(result), ...report, inventoryError: inventory?.error ?? null, shape: shape.report() };
+  return { ...summary(loaded), ...report, inventoryError: inventory?.error ?? null, shape: shape.report() };
 }
 
 async function runMarket(card, signal) {

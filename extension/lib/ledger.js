@@ -3,6 +3,7 @@ import { loadMarketHistory, normalizeMarketItem } from "./steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "./steam-store.js";
 import { applySaleProceeds, cashMovements, loadPriceList, loadTrades, loadTransactions, normalizeTrade, saleProceeds, unknownTypes } from "./csfloat.js";
 import { loadInventory } from "./inventory.js";
+import { loadInventoryHistory } from "./steam-history.js";
 import { dayKey, loadRates, rateOn } from "./rates.js";
 
 /** Reihenfolge legt auch die Farben im Diagramm fest. */
@@ -109,8 +110,7 @@ export async function syncSource(id, previous, options, now = Date.now()) {
   const { partial, ...data } = result;
   if (!data.error) return { ...data, error: null, complete: true, syncedAt: now, format: FORMATS[id], fullAt: partial ? previous.fullAt : now };
   if (result.error.name === "AbortError") throw result.error;
-  if (!(result.error instanceof SourceError)) console.error(result.error);
-  const message = result.error instanceof SourceError ? result.error.message : `Fehler in SkinLedger: ${result.error.message}`;
+  const message = messageOf(result.error);
   if (previous?.complete || !result.entries.length) {
     return { entries: [], syncedAt: null, complete: false, ...previous, error: message };
   }
@@ -119,6 +119,29 @@ export async function syncSource(id, previous, options, now = Date.now()) {
 
 /** Sorgt dafür, dass jede Quelle beim nächsten Abgleich ganz geladen wird. */
 export const forgetMarks = (ledger) => Object.fromEntries(Object.entries(ledger).map(([id, source]) => [id, { ...source, fullAt: 0 }]));
+
+const messageOf = (error) => {
+  if (error instanceof SourceError) return error.message;
+  console.error(error);
+  return `Fehler in SkinLedger: ${error.message}`;
+};
+
+/**
+ * Inventarverlauf, ergänzt um Neues. Bei Fehlern bleibt erhalten, was schon geladen ist.
+ * `syncedAt` sagt, bis wann die neuesten Einträge vollständig sind.
+ */
+export async function syncHistory(previous, options, now = Date.now()) {
+  let result;
+  try {
+    result = await loadInventoryHistory({ ...options, known: previous?.events?.length ? previous : undefined });
+  } catch (error) {
+    result = { error };
+  }
+  const { fresh, error, ...data } = result;
+  if (error?.name === "AbortError") throw error;
+  const before = { events: [], looks: {}, older: null, syncedAt: null, ...previous };
+  return { ...before, ...(fresh ? { ...data, syncedAt: now } : {}), error: error ? messageOf(error) : null };
+}
 
 /**
  * Inventar samt aktuellen CSFloat-Preisen für alle `names` und alles, was im Inventar liegt.
@@ -131,8 +154,7 @@ export async function syncInventory(previous, names, options, now = Date.now()) 
       return await load(options);
     } catch (error) {
       if (error.name === "AbortError") throw error;
-      if (!(error instanceof SourceError)) console.error(error);
-      problems.push(error instanceof SourceError ? error.message : `Fehler in SkinLedger: ${error.message}`);
+      problems.push(messageOf(error));
       return null;
     }
   };

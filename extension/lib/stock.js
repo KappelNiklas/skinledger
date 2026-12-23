@@ -1,38 +1,112 @@
+const DAY = 864e5;
+
+/** Zu- und Abgänge eines Ereignisses je Artikel verrechnet, zum Beispiel wenn nur ein Sticker aufgeklebt wurde. */
+function net(items) {
+  const sums = new Map();
+  for (const { name, change } of items) if (name) sums.set(name, (sums.get(name) ?? 0) + change);
+  return [...sums].filter(([, change]) => change).map(([name, change]) => ({ name, change }));
+}
+
+const WITH_PARTNER = /^You traded with/i;
+const WITHOUT_PARTNER = /^Traded\b/i;
+
 /**
- * Hält fest, was wann im Inventar lag. Gespeichert wird der letzte Bestand (`counts`) und jede
- * Änderung seitdem als `{ from, to, diff: { Name: ±Anzahl } }`. `looks` merkt sich Bild und
- * Farbe, damit auch längst verkaufte Artikel noch angezeigt werden können.
+ * Macht aus dem Verlauf (neueste zuerst) echte Zu- und Abgänge. Steam trägt getauschte Artikel
+ * doppelt ein: beim Trade und noch einmal ohne Handelspartner, wenn nach sieben Tagen der
+ * Handelsschutz endet. Das zweite Mal kommt nichts dazu. `released` zählt diese Einträge.
  */
-export function recordStock(stock, items, now = Date.now()) {
-  const counts = Object.fromEntries(items.map((i) => [i.name, i.count]));
-  const looks = { ...stock?.looks, ...Object.fromEntries(items.map((i) => [i.name, { icon: i.icon, color: i.color }])) };
-  if (!stock) return { since: now, at: now, counts, changes: [], looks };
-  const diff = {};
-  for (const name of new Set([...Object.keys(stock.counts), ...Object.keys(counts)])) {
-    const change = (counts[name] ?? 0) - (stock.counts[name] ?? 0);
-    if (change) diff[name] = change;
-  }
-  const changes = Object.keys(diff).length ? [...stock.changes, { from: stock.at, to: now, diff }] : stock.changes;
-  return { since: stock.since, at: now, counts, changes, looks };
+export function realEvents(history) {
+  const received = new Map();
+  let released = 0;
+  const events = history.toReversed().map((event) => {
+    let items = net(event.items);
+    if (WITHOUT_PARTNER.test(event.about)) {
+      items = items.flatMap((item) => {
+        let { change } = item;
+        for (const earlier of received.get(item.name) ?? []) {
+          if (change <= 0 || event.time - earlier.time < 6 * DAY) break;
+          const same = Math.min(change, earlier.count);
+          earlier.count -= same;
+          change -= same;
+          released += same;
+        }
+        return change ? [{ ...item, change }] : [];
+      });
+    }
+    if (WITH_PARTNER.test(event.about)) {
+      for (const { name, change } of items) {
+        if (change > 0) received.set(name, [...(received.get(name) ?? []), { time: event.time, count: change }]);
+      }
+    }
+    return { time: event.time, items };
+  });
+  return { events: events.reverse(), released };
 }
 
 /**
- * Geht vom Bestand `counts` aus rückwärts durch Zu- und Abgänge (neueste zuerst):
- * Was dazukam, war vorher nicht da, was wegging, war vorher noch da. Ergibt den Bestand vor
- * allen Ereignissen nach `time`. `short` nennt Artikel, die dabei unter null fielen, bei denen
- * im Verlauf also etwas fehlt.
+ * Geht vom Bestand `counts` aus rückwärts durch Zu- und Abgänge (neueste zuerst): Was dazukam,
+ * war vorher nicht da, was wegging, war vorher noch da. `to(time)` liefert den Bestand zu einem
+ * Zeitpunkt und darf nur mit immer früheren Zeiten aufgerufen werden. `short` nennt Artikel, die
+ * dabei unter null fielen, bei denen im Verlauf also ein Abgang fehlt.
  */
-export function rewind(counts, events, time = -Infinity) {
-  const before = { ...counts };
+export function rewinder(counts, events) {
+  const stock = new Map(Object.entries(counts));
   const short = {};
-  for (const event of events) {
-    if (event.time <= time) continue;
-    for (const { name, change } of event.items) {
-      const count = (before[name] ?? 0) - change;
-      if (count < 0) short[name] = (short[name] ?? 0) - count;
-      before[name] = Math.max(0, count);
-    }
-  }
-  for (const name of Object.keys(before)) if (!before[name]) delete before[name];
-  return { counts: before, short };
+  let next = 0;
+  return {
+    short,
+    to(time) {
+      for (; next < events.length && events[next].time > time; next++) {
+        for (const { name, change } of events[next].items) {
+          const count = (stock.get(name) ?? 0) - change;
+          if (count < 0) short[name] = (short[name] ?? 0) - count;
+          if (count > 0) stock.set(name, count);
+          else stock.delete(name);
+        }
+      }
+      return stock;
+    },
+  };
+}
+
+/** Mitternacht nach diesem Tag, in der Zeitzone des Nutzers. */
+export function endOfDay(day) {
+  const date = new Date(day * DAY);
+  return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1).getTime();
+}
+
+/** Bestand am Ende jedes dieser Tage (aufsteigend): [{ day, stock: Map(Name -> Anzahl) }]. */
+export function stockOn(days, counts, events) {
+  const back = rewinder(counts, events);
+  return days.toReversed().map((day) => ({ day, stock: new Map(back.to(endOfDay(day))) })).reverse();
+}
+
+/**
+ * Alles, was für frühere Bestände nötig ist, oder null, solange der Verlauf fehlt.
+ * `history.stock` ist das Inventar, das zum Stand des Verlaufs passt: { at, items }.
+ *
+ * Ergebnis: `events` sind die echten Zu- und Abgänge verkäuflicher Artikel bis dahin, `counts`
+ * der Bestand am Ende, `looks` Bild und Farbe je Artikel (Map), `first` der erste Tag.
+ * `unclear` zählt Stücke, die der Verlauf kommen, aber nicht wieder gehen sah.
+ */
+export function buildPast(history, floatPrices = {}) {
+  if (!history?.events.length || !history.stock) return null;
+  const { at, items } = history.stock;
+  const counts = Object.fromEntries(items.map((i) => [i.name, i.count]));
+  // Medaillen, Lagereinheiten und Ähnliches zeigt SkinLedger auch im heutigen Inventar nicht.
+  const looks = new Map(Object.entries(history.looks).filter(([name, look]) => look.sellable || floatPrices[name] || counts[name]));
+  for (const { name, icon, color } of items) looks.set(name, { icon, color });
+  const events = realEvents(history.events).events
+    .filter((e) => e.time <= at)
+    .map((e) => ({ time: e.time, items: e.items.filter((i) => looks.has(i.name)) }))
+    .filter((e) => e.items.length);
+  if (!events.length) return null;
+  const back = rewinder(counts, events);
+  back.to(-Infinity);
+  const start = new Date(events.at(-1).time);
+  return {
+    events, counts, looks, complete: !history.older,
+    first: Date.UTC(start.getFullYear(), start.getMonth(), start.getDate()) / DAY,
+    unclear: Object.values(back.short).reduce((a, b) => a + b, 0),
+  };
 }

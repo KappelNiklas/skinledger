@@ -1,17 +1,19 @@
 import { dayToDate, priceAt, today } from "./lib/prices.js";
 import { changeOf, gainOf, inventorySeries, sampleDays, totals } from "./lib/portfolio.js";
 import { drawLine, sparkline } from "./lib/chart.js";
-import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, showTooltip, splitName, tableParts, textRow } from "./lib/ui.js";
+import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, showTooltip, splitName, tableParts, textRow, tile } from "./lib/ui.js";
+import { initPast, pastDay, pastSeries, renderPast, showDay, waitingForPast } from "./view-past.js";
 
 const SOURCE = { market: "Steam-Markt", csfloat: "CSFloat" };
 const RANGE_TEXT = { 30: "in einem Monat", 91: "in 3 Monaten", 182: "in 6 Monaten", 365: "in einem Jahr", 1095: "in 3 Jahren", max: "seit Beginn" };
 const PAGE = 48;
 const MOVERS = 5;
 
-const view = { inventoryRange: "365", status: "all", shown: PAGE, lot: null, detailRange: "buy" };
+const view = { inventoryRange: "365", inventoryMode: "real", status: "all", shown: PAGE, lot: null, detailRange: "buy" };
 let state;
 let onOpen;
 let setInventoryRange;
+let setInventoryMode;
 let setStatus;
 let setDetailRange;
 
@@ -28,26 +30,41 @@ function monthTable(host, points, label) {
     [...months.values()].reverse().map((p) => textRow([formatDay(dayToDate(p.day)), eur(p.value)])))));
 }
 
-const tile = ([label, value, note]) => {
-  const dd = el("dd", {}, value);
-  if (note) dd.append(el("small", {}, note));
-  return el("div", {}, el("dt", { textContent: label }), dd);
-};
-
 // ---------- Inventar
+
+/** "real": was das Inventar an jedem Tag enthielt und wert war. "same": die heutigen Artikel. */
+const inventoryMode = () => (state.past ? view.inventoryMode : "same");
 
 function renderInventoryChart(items, range) {
   const now = today();
-  const points = inventorySeries(items, state.prices, sampleDays(now - Number(range), now));
+  const real = inventoryMode() === "real";
+  const wanted = now - Number(range);
+  // Vor dem ersten Eintrag gab es kein Inventar. Ein Tag Vorlauf, damit immer eine Linie entsteht.
+  const from = real ? Math.min(Math.max(wanted, state.past.first), now - 1) : wanted;
+  const span = from > wanted ? `seit ${formatDay(dayToDate(from))}` : RANGE_TEXT[range];
+  const days = sampleDays(from, now);
+  const points = real ? pastSeries(days) : inventorySeries(items, state.prices, days);
   const [start, end] = [points[0].value, points.at(-1).value];
   $("inventory-total").textContent = eur(end);
-  $("inventory-delta").replaceChildren(delta(end - start, start ? end / start - 1 : 0, { chip: true }), ` ${RANGE_TEXT[range]}`);
+  $("inventory-delta").replaceChildren(
+    delta(end - start, real || !start ? null : end / start - 1, { chip: true }), ` ${span}${real ? ", mit Käufen und Verkäufen" : ""}`);
+  const what = real ? "Wert deines Inventars an jedem Tag" : "Wert deiner heutigen Artikel";
   drawLine($("inventory-chart"), {
     points, formatAxis: eurAxis, height: 280,
-    label: `Wert deines heutigen Inventars, ${RANGE_TEXT[range]} von ${eur(start)} auf ${eur(end)}. Mit den Pfeiltasten durchgehen, Monatswerte stehen in der Tabelle darunter.`,
-    onHover: (p, x, y) => (p ? showTooltip(formatDay(dayToDate(p.day)), [{ value: eur(p.value), label: "Wert" }], x, y) : showTooltip(null)),
+    label: `${what}, ${span} von ${eur(start)} auf ${eur(end)}. Mit den Pfeiltasten durchgehen${state.past ? ", Enter zeigt das Inventar des Tages" : ""}, Monatswerte stehen in der Tabelle darunter.`,
+    onHover: (p, x, y) => (p ? showTooltip(formatDay(dayToDate(p.day)), [{ value: eur(p.value), label: real ? "Wert" : "Wert der heutigen Artikel" }], x, y) : showTooltip(null)),
+    ...(state.past ? { picked: pastDay(), onPick: pickDay } : {}),
   });
+  $("inventory-explain").textContent = real
+    ? "Zeigt, was an jedem Tag wirklich in deinem Inventar lag. Klicke auf einen Tag oder wähle unten ein Datum, um die Skins von damals zu sehen."
+    : "Zeigt, was die Artikel, die du heute besitzt, früher wert waren. Käufe und Verkäufe verändern die Linie deshalb nicht, nur die Preise.";
   monthTable($("inventory-table"), points, "Wert");
+}
+
+function pickDay(day) {
+  showDay(day);
+  renderInventory();
+  $("past").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 function gainTile(label, diff, cost, count) {
@@ -87,6 +104,7 @@ export function renderInventory() {
   $("inventory-empty").hidden = Boolean(items?.length);
   $("inventory-content").hidden = !items?.length;
   $("inventory-ranges").hidden = !items?.length;
+  renderPast();
   if (!items?.length) {
     $("inventory-reason").textContent = state.inventory?.error
       ?? (items ? "In deinem Inventar liegt nichts, was sich verkaufen lässt." : "Klicke auf „Aktualisieren“, dann holt SkinLedger dein Inventar von Steam.");
@@ -95,8 +113,12 @@ export function renderInventory() {
   const range = view.inventoryRange;
   setInventoryRange(range);
   const priced = items.filter((i) => state.prices[i.name]);
+  const real = inventoryMode() === "real";
   const waiting = items.filter((i) => isLoading(i.name)).length;
-  $("inventory-label").textContent = `Wert deines Inventars auf CSFloat${waiting ? `, Verlauf für ${num(items.length - waiting)} von ${num(items.length)} Artikeln geladen` : ""}`;
+  const [open, all] = real ? [waitingForPast(), state.past.looks.size] : [waiting, items.length];
+  $("inventory-label").textContent = `Wert deines Inventars auf CSFloat${open ? `, Verlauf für ${num(all - open)} von ${num(all)} Artikeln geladen` : ""}`;
+  $("inventory-modes").hidden = !state.past;
+  setInventoryMode(inventoryMode());
   if (priced.length) {
     renderInventoryChart(items, range);
   } else {
@@ -280,9 +302,23 @@ export function refreshDetail() {
   renderDetail();
 }
 
+/** Auch Artikel, die nie gekauft wurden, etwa ein verkaufter Drop, haben einen Preisverlauf. */
+function openByName(name) {
+  const known = state.skins.find((s) => s.name === name);
+  if (known) return openLot(known.lots[0], "buy");
+  const look = state.past.looks.get(name);
+  const skin = { name, icon: look?.icon, color: look?.color, owned: 0, buys: [], sales: state.entries.filter((e) => e.name === name && e.kind === "sale" && e.eur !== null), lots: [] };
+  openLot({ skin, status: "gone", count: 1, buys: [], sales: [], paid: null, soldFor: null, last: 0 }, "365");
+}
+
 export function initSkins(shared, refreshPrice) {
   state = shared;
   onOpen = refreshPrice;
+  initPast(shared, { onOpen: openByName, onDay: renderInventory });
+  setInventoryMode = radioGroup("inventory-mode", (mode) => {
+    view.inventoryMode = mode;
+    renderInventory();
+  });
   setInventoryRange = radioGroup("inventory-range", (range) => {
     view.inventoryRange = range;
     renderInventory();

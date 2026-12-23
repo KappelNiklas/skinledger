@@ -7,10 +7,10 @@ Created in [T3 Code](https://t3.codes).
 Zeigt, was du bei Steam und CSFloat für CS ausgegeben hast und wie sich die Preise deiner Skins entwickeln. Browser-Erweiterung für Brave, Chrome und Edge. Sie liest nur, alles bleibt lokal.
 
 - **Ausgaben**: eingesetztes eigenes Geld, alle Käufe, Verlauf nach Monat oder Jahr, Aufteilung nach Quelle, Verkäufe auf Wunsch, durchsuchbare Liste mit CSV-Export.
-- **Inventar**: heutiger Wert auf CSFloat, Verlauf über bis zu drei Jahre, Ergebnis seit Kauf, größte Gewinner und Verlierer.
+- **Inventar**: heutiger Wert auf CSFloat, Verlauf über bis zu drei Jahre, Ergebnis seit Kauf, größte Gewinner und Verlierer. Ein Klick ins Diagramm oder ein Datum zeigt, welche Skins an diesem Tag da waren und was sie damals wert waren.
 - **Skins**: jeder gekaufte oder vorhandene Artikel als Karte mit Kaufpreis, Verkaufspreis, heutigem Preis und Gewinn oder Verlust. Ein Klick zeigt den ganzen Preisverlauf mit den eigenen Käufen und Verkäufen.
 
-`test.html` (Link in den Einstellungen) zeigt, was jede Quelle liefert. Dort lässt sich auch der Steam-Inventarverlauf prüfen, aus dem das Inventar an einem früheren Tag entstehen soll.
+`test.html` (Link in den Einstellungen) zeigt, was jede Quelle liefert, und prüft, ob der Inventarverlauf zum heutigen Inventar passt.
 
 ## Installieren
 
@@ -32,7 +32,7 @@ Der Zugriff auf `login.steampowered.com` ist nötig, weil Steam abgelaufene Anme
 | CSFloat | `GET csfloat.com/api/v1/me/trades` und `/me/transactions` mit API-Key |
 | Preisverläufe | `GET csfloat.com/api/v1/history/<Artikel>/graph`, ohne Key |
 | Inventar | `GET steamcommunity.com/inventory/<SteamID>/730/2`, frisch getauschte Artikel unter `/16` |
-| Inventarverlauf (nur im Datentest) | `GET steamcommunity.com/my/inventoryhistory/?app[]=730`, ältere Einträge mit `ajax=1` und `cursor[…]` |
+| Inventarverlauf | `GET steamcommunity.com/my/inventoryhistory/?app[]=730`, ältere Einträge mit `ajax=1` und `cursor[…]` |
 | Heutige Angebote | `GET csfloat.com/api/v1/listings/price-list`, niedrigstes Angebot je Artikel |
 | Wechselkurse | EZB-Referenzkurs USD/EUR von `data-api.ecb.europa.eu` |
 
@@ -45,7 +45,8 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - Jede Quelle wird gespeichert, sobald sie fertig ist. Wer die Seite währenddessen neu lädt, macht dort weiter.
 - Ein Preisverlauf wird erneuert, wenn sich das günstigste Angebot seit dem letzten Laden merklich bewegt hat (5 %, ohne Bestand 15 %), spätestens nach 7 Tagen (ohne Bestand 30), und beim Öffnen des Skins. Die Angebote selbst kommen bei jedem Aktualisieren.
 - Ändert eine neue Version den Aufbau der gespeicherten Daten, wird in `FORMATS` (`ledger.js`) nur die Zahl der betroffenen Quelle erhöht.
-- Bei jedem Aktualisieren hält SkinLedger fest, was im Inventar dazukam oder verschwand (`stock.js`).
+- Der Inventarverlauf kommt beim ersten Mal komplett, in Seiten zu 50 Einträgen mit Pause. Jede Seite wird sofort gespeichert. Danach werden nur neue Einträge geladen, und ältere, falls beim letzten Mal welche fehlten.
+- Artikel unter 20 US-Cent bekommen keinen eigenen Preisverlauf, wenn sie nicht gekauft wurden und nicht im Inventar liegen. Für sie gilt auch früher das heutige Angebot.
 
 ## Was gezählt wird
 
@@ -62,11 +63,20 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - „Heute“ ist der übliche Verkaufspreis auf CSFloat (Median der letzten sieben Verkaufstage), höchstens aber das günstigste Angebot. Liegt der letzte Verkauf über 45 Tage zurück, gilt das Angebot.
 - Verkäufe und Bestand sind getrennte Posten. Verkauft gilt zuerst, was zuerst gekauft wurde. Gewinn und Verlust vergleichen mit dem tatsächlich bezahlten Preis, Verkäufe zählen nach Gebühren.
 - Skins, die oft mit teuren Stickern verkauft werden, haben bei CSFloat viel zu hohe Tagesdurchschnitte. Ihr Verlauf wird auf das günstigste Angebot umgerechnet, das Fenster sagt das dazu.
-- Der Inventarverlauf zeigt, was die **heute** vorhandenen Artikel früher wert waren. Frühere Käufe und Verkäufe verändern ihn nicht.
+- Das Inventardiagramm hat zwei Ansichten. „Wie es war“ zeigt, was an jedem Tag wirklich im Inventar lag. „Nur heutige Artikel“ zeigt, was die heute vorhandenen Artikel früher wert waren.
 - Dollarpreise werden mit dem EZB-Kurs des jeweiligen Tages umgerechnet. CSFloat-Verläufe reichen höchstens bis 2020 zurück.
 - Pro Artikel gibt es einen Preis. Float, Sticker und Doppler-Phasen zählen nicht extra. Die Verkaufsgebühr von CSFloat ist beim heutigen Wert nicht abgezogen.
 - Artikel in Lagereinheiten und solche, die gerade zum Verkauf stehen, liefert Steam nicht mit dem Inventar. Sie erscheinen als „Nicht mehr da“, ebenso geöffnete Kisten.
 - Preisverläufe werden nacheinander mit Pause geladen.
+
+## Wie das Inventar von früher entsteht
+
+Steam nennt nur Zu- und Abgänge, keine früheren Bestände. SkinLedger rechnet deshalb vom heutigen Inventar rückwärts (`stock.js`): Was an einem Tag dazukam, war vorher nicht da, was wegging, war vorher noch da.
+
+- Getauschte Artikel stehen bei Steam doppelt im Verlauf: beim Trade („You traded with …“) und noch einmal ohne Handelspartner („Traded“), wenn nach sieben Tagen der Handelsschutz endet. Der zweite Eintrag zählt nicht, wenn derselbe Artikel mindestens sechs Tage vorher aus einem Trade kam.
+- Fehlt im Verlauf ein Abgang, etwa bei Lagereinheiten, lässt sich nicht sagen, wie lange ein Artikel da war. Solche Stücke fehlen in früheren Beständen, die Tagesansicht nennt ihre Zahl.
+- Gerechnet wird nur mit einem Inventar, das beim selben Aktualisieren geladen wurde wie der Verlauf.
+- Namen von Handelspartnern werden weder gespeichert noch angezeigt.
 
 ## Tests
 
