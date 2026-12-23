@@ -74,6 +74,7 @@ export function normalizeTrade(raw, role) {
   const cents = Number(raw.contract?.price ?? raw.price);
   return {
     isCs: true,
+    icon: raw.contract?.item?.icon_url ?? null,
     name: raw.contract?.item?.market_hash_name ?? raw.contract?.item?.item_name ?? "(ohne Namen)",
     date: toDate(raw.created_at ?? raw.contract?.created_at),
     kind: role === "buyer" ? "purchase" : "sale",
@@ -118,4 +119,13 @@ export function cashMovements(transactions) {
 /** Buchungsarten, deren Bedeutung SkinLedger nicht kennt. */
 export function unknownTypes(transactions) {
   return [...new Set(transactions.map((tx) => tx.type))].filter((type) => !CASH.test(type) && !INTERNAL.has(type));
+}
+
+/** Niedrigster Angebotspreis je Artikel in US-Cent, ohne Key abrufbar: Map(name -> cent). */
+export async function loadPriceList({ signal, fetchFn } = {}) {
+  const res = await request(`${API}/listings/price-list`, { credentials: "omit", signal }, fetchFn);
+  if (!res.ok) throw new SourceError(`Die CSFloat-Preisliste antwortet mit Fehler ${res.status}.`);
+  const list = await res.json().catch(() => null);
+  if (!Array.isArray(list)) throw new SourceError("Die CSFloat-Preisliste hat ein unerwartetes Format.");
+  return new Map(list.map((row) => [row.market_hash_name, row.min_price]));
 }

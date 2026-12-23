@@ -26,6 +26,29 @@ function columnPath(x, w, near, far, round, dir) {
 }
 
 /**
+ * Auswahl per Maus oder Pfeiltasten. `indexAt(x)` übersetzt eine x-Position in einen
+ * Index (-1 = keiner), `onSelect(i)` hebt ihn hervor.
+ */
+function interactive(root, count, indexAt, onSelect) {
+  let active = -1;
+  const select = (i) => {
+    if (i === active) return;
+    onSelect(i, active);
+    active = i;
+  };
+  root.addEventListener("pointermove", (e) => select(indexAt(e.clientX - root.getBoundingClientRect().left)));
+  root.addEventListener("pointerleave", () => select(-1));
+  root.addEventListener("focus", () => root.matches(":focus-visible") && select(count - 1));
+  root.addEventListener("blur", () => select(-1));
+  root.addEventListener("keydown", (e) => {
+    const next = { ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: count - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    select(Math.min(count - 1, Math.max(0, next)));
+  });
+}
+
+/**
  * Gestapelte Säulen: Ausgaben nach oben, Verkäufe (falls `showEarned`) nach unten.
  * `onHover(bucket, x, y)` bzw. `onHover(null)` steuert den Tooltip.
  */
@@ -39,6 +62,7 @@ export function drawChart(host, { buckets, sources, showEarned, yearly, format, 
   const step = maxUp + maxDown > 0 ? niceStep(maxUp + maxDown, 4) : 1;
   const hi = Math.max(step, Math.ceil(maxUp / step - 1e-9) * step);
   const lo = -Math.ceil(maxDown / step - 1e-9) * step;
+  const axis = formatAxis(step);
   const y = (v) => TOP + ((hi - v) / (hi - lo)) * PLOT;
   const band = (width - LEFT) / buckets.length;
   const barW = Math.min(24, Math.max(3, band * 0.62));
@@ -52,7 +76,7 @@ export function drawChart(host, { buckets, sources, showEarned, yearly, format, 
     const v = lo + i * step;
     root.append(
       svg("line", { x1: LEFT, x2: width, y1: y(v), y2: y(v), stroke: "var(--grid)" }),
-      svg("text", { x: LEFT - 10, y: y(v) + 4, "text-anchor": "end" }, formatAxis(Math.abs(v) < step / 2 ? 0 : Math.abs(v))));
+      svg("text", { x: LEFT - 10, y: y(v) + 4, "text-anchor": "end" }, axis(Math.abs(v) < step / 2 ? 0 : Math.abs(v))));
   }
 
   const peak = buckets.reduce((best, b, i) => (sum(up(b)) > sum(up(buckets[best])) ? i : best), 0);
@@ -84,28 +108,110 @@ export function drawChart(host, { buckets, sources, showEarned, yearly, format, 
     root.append(svg("text", { class: "cap", x: mid, y: y(maxUp) - 7, "text-anchor": "middle" }, format(maxUp)));
   }
 
-  let active = -1;
-  const select = (i) => {
-    if (i === active) return;
-    bands[active]?.classList.remove("on");
-    active = i;
+  interactive(root, buckets.length, (x) => {
+    const i = Math.floor((x - LEFT) / band);
+    return i >= 0 && i < buckets.length ? i : -1;
+  }, (i, before) => {
+    bands[before]?.classList.remove("on");
     if (i < 0) return onHover(null);
     bands[i].classList.add("on");
     const box = root.getBoundingClientRect();
     onHover(buckets[i], box.left + LEFT + (i + 0.5) * band, box.top + TOP);
-  };
-  root.addEventListener("pointermove", (e) => {
-    const i = Math.floor((e.clientX - root.getBoundingClientRect().left - LEFT) / band);
-    select(i >= 0 && i < buckets.length ? i : -1);
-  });
-  root.addEventListener("pointerleave", () => select(-1));
-  root.addEventListener("focus", () => root.matches(":focus-visible") && select(buckets.length - 1));
-  root.addEventListener("blur", () => select(-1));
-  root.addEventListener("keydown", (e) => {
-    const next = { ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: buckets.length - 1 }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    select(Math.min(buckets.length - 1, Math.max(0, next)));
   });
   host.replaceChildren(root);
+}
+
+const dayMonth = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short", timeZone: "UTC" });
+const monthYear = new Intl.DateTimeFormat("de-DE", { month: "short", year: "numeric", timeZone: "UTC" });
+
+function markerShape(kind, x, y) {
+  const attrs = { class: "marker", fill: "var(--text)", stroke: "var(--card)", "stroke-width": 2 };
+  return kind === "purchase"
+    ? svg("circle", { ...attrs, cx: x, cy: y, r: 6 })
+    : svg("path", { ...attrs, d: `M${x},${y - 8}L${x + 8},${y}L${x},${y + 8}L${x - 8},${y}Z` });
+}
+
+/**
+ * Preis- oder Wertverlauf. `points`: [{ day, value }], aufsteigend, Tage seit 1970.
+ * `markers`: [{ day, kind }] sitzen auf der Linie. Die Achse beginnt nicht bei null,
+ * weil es um die Veränderung geht.
+ */
+export function drawLine(host, { points, markers = [], formatAxis, onHover, label, height: plot = 240 }) {
+  const width = Math.max(280, host.clientWidth);
+  const right = 12;
+  const values = points.map((p) => p.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const step = Math.max(1, niceStep(Math.max(max - min, max * 0.04, 2), 4));
+  const lo = Math.max(0, Math.floor(min / step) * step);
+  const hi = Math.max(lo + step, Math.ceil(max / step) * step);
+  const first = points[0].day;
+  const last = points.at(-1).day;
+  const span = Math.max(1, last - first);
+  const x = (day) => LEFT + ((day - first) / span) * (width - LEFT - right);
+  const y = (v) => TOP + ((hi - v) / (hi - lo)) * plot;
+  const height = TOP + plot + 28;
+  const axis = formatAxis(step);
+
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, tabindex: 0, role: "img", "aria-label": label });
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    root.append(
+      svg("line", { x1: LEFT, x2: width, y1: y(v), y2: y(v), stroke: "var(--grid)" }),
+      svg("text", { x: LEFT - 10, y: y(v) + 4, "text-anchor": "end" }, axis(v)));
+  }
+  const ticks = Math.max(2, Math.min(7, Math.floor((width - LEFT) / 110)));
+  const format = span <= 200 ? dayMonth : monthYear;
+  for (let i = 0; i < ticks; i++) {
+    const day = Math.round(first + (span * i) / (ticks - 1));
+    const anchor = i === 0 ? "start" : i === ticks - 1 ? "end" : "middle";
+    root.append(svg("text", { x: x(day), y: TOP + plot + 21, "text-anchor": anchor }, format.format(new Date(day * 864e5))));
+  }
+
+  const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.day).toFixed(1)},${y(p.value).toFixed(1)}`).join("");
+  root.append(
+    svg("path", { d: `${line}L${x(last)},${y(lo)}L${x(first)},${y(lo)}Z`, fill: "var(--line-series)", opacity: 0.1 }),
+    svg("path", { d: line, fill: "none", stroke: "var(--line-series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+
+  const nearest = (day) => {
+    let best = 0;
+    points.forEach((p, i) => { if (Math.abs(p.day - day) < Math.abs(points[best].day - day)) best = i; });
+    return best;
+  };
+  const shown = markers.filter((m) => m.day >= first && m.day <= last).map((m) => ({ ...m, at: nearest(m.day) }));
+  for (const m of shown) root.append(markerShape(m.kind, x(points[m.at].day), y(points[m.at].value)));
+  const dot = (attrs) => svg("circle", { r: 4.5, fill: "var(--line-series)", stroke: "var(--card)", "stroke-width": 2, ...attrs });
+  if (!shown.some((m) => m.at === points.length - 1)) root.append(dot({ cx: x(last), cy: y(points.at(-1).value) }));
+
+  const hair = svg("line", { y1: TOP, y2: TOP + plot, stroke: "var(--axis)", visibility: "hidden" });
+  const cursor = dot({ visibility: "hidden", r: 5 });
+  root.append(hair, cursor);
+  interactive(root, points.length, (px) => nearest(first + ((px - LEFT) / (width - LEFT - right)) * span), (i) => {
+    const visibility = i < 0 ? "hidden" : "visible";
+    hair.setAttribute("visibility", visibility);
+    cursor.setAttribute("visibility", visibility);
+    if (i < 0) return onHover(null);
+    const px = x(points[i].day);
+    hair.setAttribute("x1", px);
+    hair.setAttribute("x2", px);
+    cursor.setAttribute("cx", px);
+    cursor.setAttribute("cy", y(points[i].value));
+    const box = root.getBoundingClientRect();
+    onHover(points[i], box.left + px, box.top + TOP, shown.filter((m) => m.at === i));
+  });
+  host.replaceChildren(root);
+}
+
+/** Kleiner Verlauf für Listen, ohne Achsen. Die Zahlen stehen daneben. */
+export function sparkline(points, dir) {
+  const [w, h, pad] = [112, 34, 4];
+  const root = svg("svg", { class: `spark ${dir}`, viewBox: `0 0 ${w} ${h}`, width: w, height: h, "aria-hidden": "true" });
+  if (points.length < 2) return root;
+  const values = points.map((p) => p.value);
+  const [min, max] = [Math.min(...values), Math.max(...values)];
+  const x = (i) => pad + (i / (points.length - 1)) * (w - 2 * pad);
+  const y = (v) => (max === min ? h / 2 : pad + ((max - v) / (max - min)) * (h - 2 * pad));
+  root.append(
+    svg("path", { d: values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(""), fill: "none", "stroke-width": 1.75, "stroke-linejoin": "round", "stroke-linecap": "round" }),
+    svg("circle", { cx: x(points.length - 1), cy: y(values.at(-1)), r: 2.75 }));
+  return root;
 }

@@ -1,7 +1,8 @@
 import { SourceError } from "./util.js";
 import { loadMarketHistory, normalizeMarketItem } from "./steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "./steam-store.js";
-import { applySaleProceeds, cashMovements, loadTrades, loadTransactions, normalizeTrade, unknownTypes } from "./csfloat.js";
+import { applySaleProceeds, cashMovements, loadPriceList, loadTrades, loadTransactions, normalizeTrade, unknownTypes } from "./csfloat.js";
+import { loadInventory } from "./inventory.js";
 import { loadRates, rateOn } from "./rates.js";
 
 /** Reihenfolge legt auch die Farben im Diagramm fest. */
@@ -28,9 +29,12 @@ function problemOf({ items, total, error }) {
   return new SourceError(`Nur ${items.length} von ${total} Einträgen geladen.`);
 }
 
+const iconsOf = (list) => Object.fromEntries(list.filter((e) => e.icon).map((e) => [e.name, e.icon]));
+
 async function fetchMarket(options) {
   const result = await loadMarketHistory(options);
-  return { entries: result.items.map(normalizeMarketItem).filter((e) => e.isCs).map(slim), error: problemOf(result) };
+  const entries = result.items.map(normalizeMarketItem).filter((e) => e.isCs);
+  return { entries: entries.map(slim), icons: iconsOf(entries), error: problemOf(result) };
 }
 
 async function fetchShop(options) {
@@ -49,6 +53,8 @@ async function fetchCsfloat(options) {
   ];
   return {
     entries: trades.filter((e) => e.status === "done").map(slim),
+    icons: iconsOf(trades),
+    steamId: bought.items[0]?.buyer_id ?? sold.items[0]?.seller_id ?? null,
     open: trades.filter((e) => e.status === "open").length,
     cash: cashMovements(moves.items),
     unknownTypes: unknownTypes(moves.items),
@@ -77,6 +83,38 @@ export async function syncSource(id, previous, options, now = Date.now()) {
     return { entries: [], syncedAt: null, complete: false, ...previous, error: message };
   }
   return { ...result, error: message, complete: false, syncedAt: now };
+}
+
+/**
+ * Inventar samt aktuellen CSFloat-Preisen für alle `names` und alles, was im Inventar liegt.
+ * Bei Fehlern bleibt der letzte Stand erhalten.
+ */
+export async function syncInventory(previous, names, options, now = Date.now()) {
+  const problems = [];
+  const attempt = async (load) => {
+    try {
+      return await load(options);
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+      if (!(error instanceof SourceError)) console.error(error);
+      problems.push(error instanceof SourceError ? error.message : `Fehler in SkinLedger: ${error.message}`);
+      return null;
+    }
+  };
+  const [stock, list] = await Promise.all([attempt(loadInventory), attempt(loadPriceList)]);
+  // Medaillen, Standardwaffen und Ähnliches lassen sich nicht verkaufen und haben keinen Preis.
+  const items = stock
+    ? stock.items.filter((i) => i.sellable || list?.has(i.name)).map(({ name, icon, count }) => ({ name, icon, count }))
+    : previous?.items ?? null;
+  const wanted = [...new Set([...names, ...(items ?? []).map((i) => i.name)])];
+  const floatPrices = list
+    ? Object.fromEntries(wanted.filter((n) => list.has(n)).map((n) => [n, list.get(n)]))
+    : previous?.floatPrices ?? {};
+  return {
+    items, floatPrices, error: problems.join(" ") || null,
+    protectedMissing: stock ? stock.protectedMissing : Boolean(previous?.protectedMissing),
+    syncedAt: stock ? now : previous?.syncedAt ?? null,
+  };
 }
 
 export async function syncRates(ledger, options) {

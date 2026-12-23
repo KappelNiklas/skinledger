@@ -3,8 +3,10 @@ import { deepFind, describeShape, parseMoney, parseSteamDate, toDate } from "../
 import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "../extension/lib/steam-store.js";
 import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, unknownTypes } from "../extension/lib/csfloat.js";
+import { compact, isStale, loadPrice, priceAt, smooth } from "../extension/lib/prices.js";
+import { buildSkins, changeOf, inventorySeries, paidFor, sampleDays } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
-import { analyze, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
+import { analyze, syncInventory, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
 
 const lines = [];
 let failed = 0;
@@ -212,6 +214,81 @@ await test("Kaufverlauf trennt Spiel und Artikel in der Anzeige", async () => {
   const e = normalizeStoreRow(r.items[0]);
   eq([e.name, e.currency, e.isCs], ["Counter-Strike 2 · Key", "EUR", true]);
 });
+const DAY = 864e5;
+const at = (day) => ({ time: (day * DAY) / 1000, price_median: 0, purchases: 1 });
+await test("Preisverlauf: neu täglich, alt wöchentlich, Ausreißer geglättet", () => {
+  const now = 20000 * DAY;
+  const daily = compact([{ ...at(19999), price_median: 1 }, { ...at(19999), price_median: 3 }, { ...at(19999), price_median: 2 }, { ...at(20000), price_median: 5 }], now);
+  eq(daily, { d: [19999, 20000], c: [200, 500] });
+  const old = compact(Array.from({ length: 70 }, (_, i) => ({ ...at(7 * 1000 + i), price_median: 1 })), now);
+  eq(old.d.length, 10);
+  eq(smooth({ d: [1, 2, 3, 4, 5], c: [10, 10, 900, 10, 12] }).c, [10, 10, 10, 12, 12]);
+  eq(smooth({ d: [1, 2], c: [10, 20] }).c, [10, 20]);
+  eq(smooth({ d: [0, 30, 60, 90, 120, 150, 180], c: [100, 100, 40, 99, 1, 100, 100] }).c, [99, 99, 99, 99, 99, 99, 99]);
+});
+await test("Preis an einem Tag", () => {
+  const s = { d: [10, 20, 30], c: [1, 2, 3] };
+  eq([5, 10, 19, 20, 99].map((d) => priceAt(s, d)), [1, 1, 1.9, 2, 3]);
+  eq([priceAt(undefined, 1), priceAt({ d: [], c: [] }, 1)], [null, null]);
+});
+await test("Preisabruf: kein Verlauf, fremde Währung", async () => {
+  const load = (data) => loadPrice("X", { fetchFn: async () => json({ data }), now: 20000 * DAY });
+  eq(await load(null), { at: 20000 * DAY, d: [], c: [] });
+  eq((await load({ ecurrency: 3, prices: [{ ...at(19990), price_median: 1.5 }] })).c, [150]);
+  eq(/nicht in Euro/.test((await load({ ecurrency: 1, prices: [at(1)] }).catch((e) => e)).message), true);
+  eq([isStale(undefined), isStale({ at: 0, d: [1] }, 19 * 36e5), isStale({ at: 0, d: [1] }, 21 * 36e5), isStale({ at: 0, d: [] }, 21 * 36e5)], [true, false, true, false]);
+});
+
+const invPage = (assets, more) => ({ success: 1, assets: assets.map(([assetid, classid]) => ({ assetid, classid, instanceid: "0", amount: "1" })), ...(more ? { more_items: 1, last_assetid: more } : {}),
+  descriptions: [{ classid: "a", instanceid: "0", market_hash_name: "Case", icon_url: "i", marketable: 1 }, { classid: "m", instanceid: "0", market_hash_name: "Medaille", icon_url: "i", marketable: 0 }] });
+const withUrl = (res, url) => Object.defineProperty(res, "url", { value: url });
+const steam = (over = {}) => async (url) => {
+  const u = new URL(url);
+  if (u.pathname === "/my/") return withUrl(new Response("<x/>"), over.login ? "https://steamcommunity.com/login/home/" : "https://steamcommunity.com/profiles/76561190000000001/?xml=1");
+  if (u.host === "csfloat.com") return json([{ market_hash_name: "Case", min_price: 50 }, { market_hash_name: "Alt", min_price: 9 }, { market_hash_name: "Egal", min_price: 1 }]);
+  if (u.pathname.endsWith("/16")) return over.noProtected ? json(null, 403) : json(invPage([["9", "a"]]));
+  return u.searchParams.get("start_assetid") ? json(invPage([["3", "a"], ["4", "m"]])) : json(invPage([["1", "a"], ["2", "a"]], "2"));
+};
+await test("Inventar: alle Seiten, geschützte Artikel, Medaillen raus", async () => {
+  const inv = await syncInventory(null, ["Alt"], { fetchFn: steam(), pauseMs: 0 }, 7);
+  eq(inv, { items: [{ name: "Case", icon: "i", count: 4 }], floatPrices: { Alt: 9, Case: 50 }, error: null, protectedMissing: false, syncedAt: 7 });
+  eq((await syncInventory(null, [], { fetchFn: steam({ noProtected: true }), pauseMs: 0 })).protectedMissing, true);
+});
+await test("Inventar: ohne Anmeldung hilft die SteamID von CSFloat, sonst bleibt der alte Stand", async () => {
+  eq((await syncInventory(null, [], { fetchFn: steam({ login: true }), pauseMs: 0, fallbackId: "1" })).items.length, 1);
+  const kept = await syncInventory({ items: [{ name: "Case", count: 2 }], syncedAt: 3 }, [], { fetchFn: steam({ login: true }), pauseMs: 0 });
+  eq([kept.items[0].count, kept.syncedAt, /Nicht bei Steam angemeldet/.test(kept.error)], [2, 3, true]);
+});
+
+const trade = (day, kind, eur, name = "X", source = "market") => ({ name, kind, eur, source, time: day * DAY, date: new Date(day * DAY) });
+await test("Skins: Käufe, Verkäufe und Bestand zuordnen", () => {
+  const skins = buildSkins([
+    trade(1, "purchase", 100), trade(2, "purchase", 200), trade(3, "purchase", 300), trade(4, "sale", 150),
+    trade(1, "purchase", 5, "Geöffnet"), trade(1, "purchase", 5, "Weg"), trade(2, "sale", 9, "Weg"),
+    trade(1, "sale", 9, "Drop"), trade(1, "purchase", 235, "Key", "shop"),
+  ], [{ name: "X", icon: "i", count: 1 }, { name: "Geschenk", icon: "g", count: 2 }], { Weg: "w" });
+  const by = Object.fromEntries(skins.map((s) => [s.name, s]));
+  eq(Object.keys(by).sort(), ["Geschenk", "Geöffnet", "Weg", "X"]);
+  eq([by.X.status, by.X.held.map((b) => b.eur), by.X.sold, by.X.gone], ["owned", [300], 1, 1]);
+  eq([by["Geöffnet"].status, by.Weg.status, by.Weg.icon, by.Geschenk.held.length], ["gone", "sold", "w", 0]);
+  eq(buildSkins([trade(1, "purchase", 5)], null, {})[0].status, "unknown");
+});
+await test("Preisänderung vergleicht Steam mit Steam, nicht mit dem bezahlten Preis", () => {
+  const [skin] = buildSkins([trade(10, "purchase", 70, "X", "csfloat"), trade(20, "purchase", 80, "X", "csfloat")], [{ name: "X", count: 2 }], {});
+  const series = { d: [10, 20, 30], c: [100, 200, 300] };
+  eq(changeOf(skin, series, null, 30), { from: 10, before: 150, current: 300, diff: 150, ratio: 1 });
+  eq(changeOf(skin, series, 10, 30).diff, 100);
+  eq(paidFor(skin), 75);
+  eq(changeOf({ ...skin, held: [] }, series, null, 30), null);
+  eq(changeOf(skin, undefined, 10, 30), null);
+});
+await test("Inventarwert im Verlauf", () => {
+  const prices = { A: { d: [1, 5], c: [10, 20] }, B: { d: [3], c: [100] }, C: { d: [], c: [] } };
+  eq(inventorySeries([{ name: "A", count: 2 }, { name: "B", count: 1 }, { name: "C", count: 9 }], prices, [1, 5]), [{ day: 1, value: 120 }, { day: 5, value: 140 }]);
+  const days = sampleDays(0, 1000, 100);
+  eq([days.at(-1), days.length <= 101, sampleDays(5, 7)], [1000, true, [5, 6, 7]]);
+});
+
 lines.push(failed ? `${failed} FEHLGESCHLAGEN` : `ALLE ${lines.length} BESTANDEN`);
 document.getElementById("out").textContent = lines.join("\n");
 document.title = failed ? "FEHLER" : "BESTANDEN";

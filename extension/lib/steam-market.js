@@ -7,7 +7,7 @@ export const CS_APPID = 730;
 
 // Der Steam-Markt trennt Lesen (GET, "queryAction") und Ändern (POST).
 // SkinLedger benutzt ausschließlich die Lese-Variante.
-async function query(name, args, { signal, fetchFn }) {
+export async function query(name, args, { signal, fetchFn } = {}) {
   const url = new URL(ENDPOINT);
   url.searchParams.set("q", name);
   url.searchParams.set("qp", JSON.stringify(args));
@@ -29,10 +29,10 @@ async function query(name, args, { signal, fetchFn }) {
   } catch {
     throw new SourceError("Steam-Markt hat keine lesbaren Daten geliefert.");
   }
-  if (body?.data?.eResult !== 1) {
-    throw new SourceError(`Steam-Markt meldet Code ${body?.data?.eResult ?? "unbekannt"}.`);
-  }
-  return body.data;
+  // Nicht jede Abfrage meldet einen Code, etwa die Preisverläufe.
+  const code = body?.data?.eResult;
+  if (code !== undefined && code !== 1) throw new SourceError(`Steam-Markt meldet Code ${code}.`);
+  return body?.data ?? null;
 }
 
 /**
@@ -47,8 +47,9 @@ export async function loadMarketHistory({ signal, onProgress = () => {}, fetchFn
   try {
     for (;;) {
       const page = await query("QueryMyHistory", [start, PAGE_SIZE], { signal, fetchFn });
+      if (!Array.isArray(page?.rgItems)) throw new SourceError("Steam-Markt antwortet in einem unerwarteten Format.");
       total = page.cTotal ?? total;
-      const rows = page.rgItems ?? [];
+      const rows = page.rgItems;
       let added = 0;
       for (const row of rows) {
         // Kommt während des Ladens ein Eintrag dazu, verschieben sich die Seiten.
@@ -87,6 +88,7 @@ export function normalizeMarketItem(raw) {
   if (kind === "sale" && received !== undefined) cents = Number(received);
   return {
     isCs: appid === CS_APPID,
+    icon: raw.description?.icon_url ?? null,
     name: raw.description?.market_hash_name ?? deepFind(raw, ["market_hash_name", "market_name", "name"]) ?? "(ohne Namen)",
     date: toDate(deepFind(raw, ["time_event", "time_sold", "rtSold", "time_created"])),
     kind,
