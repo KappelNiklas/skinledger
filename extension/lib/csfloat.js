@@ -1,0 +1,121 @@
+import { SourceError, request, sleep, toDate } from "./util.js";
+
+const API = "https://csfloat.com/api/v1";
+const PAGE_SIZE = 50;
+const PAUSE_MS = 1200;
+
+async function get(path, { key, signal, fetchFn }) {
+  const res = await request(`${API}${path}`, {
+    // Nur der Key zählt, die CSFloat-Anmeldung im Browser wird nicht mitgeschickt.
+    credentials: "omit",
+    headers: { Authorization: key },
+    signal,
+  }, fetchFn);
+  if (res.status === 401 || res.status === 403) {
+    throw new SourceError("CSFloat lehnt den API-Key ab. Prüfe, ob du ihn vollständig kopiert hast.");
+  }
+  if (res.status === 429) {
+    throw new SourceError("CSFloat bremst gerade wegen zu vieler Anfragen. Versuche es später erneut.");
+  }
+  if (!res.ok) throw new SourceError(`CSFloat antwortet mit Fehler ${res.status}.`);
+  return res.json().catch(() => {
+    throw new SourceError("CSFloat hat keine lesbaren Daten geliefert.");
+  });
+}
+
+function rowsOf(body, name) {
+  if (Array.isArray(body)) return body;
+  // Leere Listen kommen je nach Endpunkt auch als null.
+  if (body && body[name] === null) return [];
+  const rows = body?.[name] ?? body?.data;
+  if (!Array.isArray(rows)) throw new SourceError("CSFloat antwortet in einem unerwarteten Format.");
+  return rows;
+}
+
+async function loadPages(path, name, options) {
+  const { signal, onProgress = () => {}, pauseMs = PAUSE_MS } = options;
+  const items = [];
+  const seen = new Set();
+  let total = null;
+  try {
+    for (let page = 0; ; page++) {
+      const body = await get(`${path}&limit=${PAGE_SIZE}&page=${page}`, options);
+      const rows = rowsOf(body, name);
+      if (Number.isFinite(body?.count)) total = body.count;
+      let added = 0;
+      for (const row of rows) {
+        const id = row.id ?? JSON.stringify(row);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        items.push(row);
+        added++;
+      }
+      onProgress(items.length, total);
+      // Auch bei weniger Zeilen als angefragt weiterladen: CSFloat könnte `limit` kürzen.
+      if (!added || (total !== null && items.length >= total)) break;
+      await sleep(pauseMs, signal);
+    }
+  } catch (error) {
+    if (!items.length) throw error;
+    return { items, total, error };
+  }
+  return { items, total, error: null };
+}
+
+const STATES = "state=queued,pending,verified,failed,cancelled";
+
+export const loadTrades = (role, options) => loadPages(`/me/trades?role=${role}&${STATES}`, "trades", options);
+export const loadTransactions = (options) => loadPages("/me/transactions?order=desc", "transactions", options);
+
+const DONE = new Set(["verified"]);
+const DEAD = new Set(["failed", "cancelled"]);
+
+export function normalizeTrade(raw, role) {
+  const cents = Number(raw.contract?.price ?? raw.price);
+  return {
+    isCs: true,
+    name: raw.contract?.item?.market_hash_name ?? raw.contract?.item?.item_name ?? "(ohne Namen)",
+    date: toDate(raw.created_at ?? raw.contract?.created_at),
+    kind: role === "buyer" ? "purchase" : "sale",
+    status: DONE.has(raw.state) ? "done" : DEAD.has(raw.state) ? "dead" : "open",
+    cents: Number.isFinite(cents) ? cents : null,
+    currency: "USD",
+    contractId: raw.contract_id ?? raw.contract?.id ?? null,
+  };
+}
+
+/**
+ * Verkäufe netto: `trade_verified` bucht den Erlös nach Gebühren aufs Guthaben.
+ * Ohne passende Buchung bleibt der Verkaufspreis stehen und `gross` ist gesetzt.
+ */
+export function applySaleProceeds(sales, transactions) {
+  const proceeds = new Map();
+  for (const tx of transactions) {
+    if (tx.type === "trade_verified" && tx.details?.contract_id) {
+      proceeds.set(tx.details.contract_id, Number(tx.balance_offset));
+    }
+  }
+  return sales.map((sale) => {
+    const net = proceeds.get(sale.contractId);
+    if (!(net > 0) || sale.cents === null || net > sale.cents) return { ...sale, gross: true };
+    return { ...sale, cents: net, feeCents: sale.cents - net };
+  });
+}
+
+const CASH = /deposit|withdraw|payout/;
+const INTERNAL = new Set([
+  "contract_purchased", "contract_purchase_refund", "contract_sold", "contract_sale_refund",
+  "trade_verified", "bid_posted", "bid_declined", "fine",
+]);
+
+/** Geld, das von außen auf das Guthaben kam (positiv) oder ausgezahlt wurde (negativ). */
+export function cashMovements(transactions) {
+  return transactions
+    .filter((tx) => CASH.test(tx.type))
+    .map((tx) => ({ time: toDate(tx.created_at)?.getTime() ?? null, cents: Number(tx.balance_offset) || 0, currency: "USD" }));
+}
+
+/** Buchungsarten, deren Bedeutung SkinLedger nicht kennt. */
+export function unknownTypes(transactions) {
+  return [...new Set(transactions.map((tx) => tx.type))].filter((type) => !CASH.test(type) && !INTERNAL.has(type));
+}

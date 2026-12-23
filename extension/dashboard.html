@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkinLedger</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="dashboard.css">
+<script type="module" src="dashboard.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon128.png" width="44" height="44" alt="">
+    <h1 class="grow">SkinLedger</h1>
+    <button type="button" id="open-settings" class="quiet">Einstellungen</button>
+    <button type="button" id="sync">Aktualisieren</button>
+  </header>
+
+  <ul id="source-status" aria-live="polite" hidden></ul>
+
+  <section id="empty" hidden>
+    <h2>Noch keine Daten</h2>
+    <p>Melde dich in diesem Browser bei <a href="https://steamcommunity.com/market" target="_blank" rel="noreferrer">steamcommunity.com</a> und <a href="https://store.steampowered.com" target="_blank" rel="noreferrer">store.steampowered.com</a> an und trage unter „Einstellungen“ deinen CSFloat-Key ein. Klicke dann auf „Aktualisieren“.</p>
+  </section>
+
+  <div id="content" hidden>
+    <div class="filters">
+      <label>Zeitraum <select id="period"></select></label>
+      <fieldset>
+        <legend class="sr">Ansicht</legend>
+        <label><input type="radio" name="mode" value="spent"><span>Nur Käufe</span></label>
+        <label><input type="radio" name="mode" value="both"><span>Käufe + Verkäufe</span></label>
+      </fieldset>
+    </div>
+
+    <section class="figures">
+      <div class="hero">
+        <p class="label">Eigenes Geld für CS</p>
+        <p class="value" id="total"></p>
+      </div>
+      <div class="origin">
+        <table id="origin"></table>
+        <p class="sub">Käufe, die du mit Verkaufserlösen bezahlt hast, zählen hier nicht nochmal.</p>
+      </div>
+      <dl class="tiles" id="tiles"></dl>
+    </section>
+
+    <section>
+      <h2>Alle Käufe nach Quelle</h2>
+      <div id="split" role="img"></div>
+      <ul class="legend values" id="split-legend"></ul>
+    </section>
+
+    <section>
+      <h2 id="chart-title"></h2>
+      <ul class="legend" id="chart-legend"></ul>
+      <div id="chart"></div>
+      <details><summary>Als Tabelle anzeigen</summary><div class="scroll" id="chart-table"></div></details>
+    </section>
+
+    <section>
+      <div class="list-head">
+        <h2>Einträge</h2>
+        <button type="button" id="csv" class="quiet">CSV speichern</button>
+      </div>
+      <div class="row">
+        <input id="search" type="search" placeholder="Artikel suchen" aria-label="Artikel suchen">
+        <select id="source" aria-label="Quelle"></select>
+        <select id="sort" aria-label="Sortierung">
+          <option value="date">Neueste zuerst</option>
+          <option value="amount">Teuerste zuerst</option>
+        </select>
+      </div>
+      <p class="sub" id="list-summary"></p>
+      <div class="scroll"><table id="list"></table></div>
+      <button type="button" id="more" class="quiet" hidden>Mehr anzeigen</button>
+    </section>
+
+    <ul id="notes"></ul>
+  </div>
+</main>
+
+<div id="tooltip" hidden></div>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog">
+    <h2 id="settings-title">Einstellungen</h2>
+    <label for="key">CSFloat-API-Key</label>
+    <input id="key" type="password" autocomplete="off" spellcheck="false">
+    <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er bleibt in diesem Browser und geht nur an csfloat.com.</p>
+    <div class="row">
+      <button value="save">Speichern</button>
+      <button value="cancel" class="quiet" formnovalidate>Abbrechen</button>
+    </div>
+    <hr>
+    <p class="hint">Stimmt etwas nicht? Der <a href="test.html">Datentest</a> zeigt, was jede Quelle liefert.</p>
+    <button type="button" id="wipe" class="quiet">Gespeicherte Daten und Key löschen</button>
+  </form>
+</dialog>
+</body>
+</html>
