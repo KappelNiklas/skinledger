@@ -13,17 +13,27 @@
     <img src="icon128.png" width="44" height="44" alt="">
     <div>
       <h1>SkinLedger Datentest</h1>
-      <p>Prüft, welche Käufe und Verkäufe sich laden lassen. An deinen Konten wird nichts geändert.</p>
+      <p>Prüft, was sich laden lässt. An deinen Konten wird nichts geändert.</p>
     </div>
   </header>
 
   <form id="setup">
-    <label for="key">CSFloat-API-Key</label>
-    <div class="row">
-      <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Leer lassen, um nur Steam zu testen">
-      <button type="button" id="forget" class="quiet">Key löschen</button>
+    <fieldset id="sources">
+      <legend>Was soll getestet werden?</legend>
+      <label><input type="checkbox" name="source" value="inventarVerlauf" checked> Steam-Inventarverlauf</label>
+      <label><input type="checkbox" name="source" value="steamMarkt"> Steam-Markt</label>
+      <label><input type="checkbox" name="source" value="steamShop"> Steam-Kaufverlauf</label>
+      <label><input type="checkbox" name="source" value="csfloat"> CSFloat</label>
+    </fieldset>
+    <div id="key-box" hidden>
+      <label for="key">CSFloat-API-Key</label>
+      <div class="row">
+        <input id="key" type="password" autocomplete="off" spellcheck="false">
+        <button type="button" id="forget" class="quiet">Key löschen</button>
+      </div>
+      <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er bleibt in diesem Browser und geht nur an csfloat.com.</p>
     </div>
-    <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er bleibt in diesem Browser und geht nur an csfloat.com.</p>
+    <p class="hint">Der Inventarverlauf braucht je nach Länge ein paar Minuten, weil Steam nur kleine Stücke liefert. Lass die Seite so lange offen.</p>
     <div class="row">
       <button type="submit" id="start">Test starten</button>
       <button type="button" id="stop" class="quiet" hidden>Abbrechen</button>
@@ -34,7 +44,7 @@
 
   <section id="diagnosis" hidden>
     <h2>Diagnose</h2>
-    <p>Enthält Feldnamen, Anzahlen und technische Codes wie Status oder Währung. Artikelnamen, Beträge, IDs und dein Key sind nicht dabei.</p>
+    <p>Enthält Feldnamen, Anzahlen, technische Codes und den Monat des ältesten Eintrags. Artikelnamen, Handelspartner, Beträge, IDs und dein Key sind nicht dabei.</p>
     <button type="button" id="copy">Diagnose kopieren</button>
     <details><summary>Ansehen</summary><pre id="diagnosis-text"></pre></details>
   </section>

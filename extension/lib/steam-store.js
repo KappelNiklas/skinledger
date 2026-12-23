@@ -1,4 +1,4 @@
-import { SourceError, parseMoney, parseSteamDate, request, sleep } from "./util.js";
+import { HEAD, SourceError, fingerprint, knownFrom, parseMoney, parseSteamDate, request, sleep } from "./util.js";
 
 const HISTORY = "https://store.steampowered.com/account/history/";
 const MORE = "https://store.steampowered.com/account/AjaxLoadMoreHistory/";
@@ -54,7 +54,8 @@ function check(res) {
   if (!res.ok) throw new SourceError(`Steam-Shop antwortet mit Fehler ${res.status}.`);
 }
 
-export async function loadStoreHistory({ signal, onProgress = () => {}, fetchFn, pauseMs = PAUSE_MS }) {
+/** Lädt den Kaufverlauf. `known`, `partial` und `mark` wie bei `loadMarketHistory`. */
+export async function loadStoreHistory({ signal, onProgress = () => {}, fetchFn, pauseMs = PAUSE_MS, known }) {
   const res = await request(HISTORY, { credentials: "include", signal }, fetchFn);
   check(res);
   const html = await res.text();
@@ -66,8 +67,14 @@ export async function loadStoreHistory({ signal, onProgress = () => {}, fetchFn,
 
   let cursor = parseCursor(html);
   const sessionid = html.match(/g_sessionID\s*=\s*"([^"]+)"/)?.[1];
+  const printsOf = (rows) => rows.map((row) => fingerprint(JSON.stringify(row)));
+  const prints = printsOf(items);
   try {
     for (let page = 0; cursor; page++) {
+      const at = knownFrom(prints, known);
+      if (at >= 0) {
+        return { items: items.slice(0, at), total: null, error: null, partial: true, mark: { head: [...prints.slice(0, at), ...known.head].slice(0, HEAD) } };
+      }
       if (page >= MAX_PAGES) throw new SourceError(`Nach ${MAX_PAGES} Seiten angehalten.`);
       if (!sessionid) throw new SourceError("Ältere Einträge ließen sich nicht nachladen (keine Sitzungsnummer gefunden).");
       await sleep(pauseMs, signal);
@@ -85,13 +92,14 @@ export async function loadStoreHistory({ signal, onProgress = () => {}, fetchFn,
         throw new SourceError("Ältere Einträge ließen sich nicht vollständig nachladen.");
       }
       items.push(...rows);
+      prints.push(...printsOf(rows));
       cursor = next;
       onProgress(items.length, null);
     }
   } catch (error) {
     return { items, total: null, error };
   }
-  return { items, total: items.length, error: null };
+  return { items, total: items.length, error: null, mark: { head: prints.slice(0, HEAD) } };
 }
 
 const CS = /counter-?strike\s*2|counter-?strike:\s*global offensive|\bcs:?go\b|\bcs2\b/i;

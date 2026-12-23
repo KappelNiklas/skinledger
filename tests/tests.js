@@ -1,13 +1,16 @@
 // Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe README.
-import { deepFind, describeShape, parseMoney, parseSteamDate, request, toDate } from "../extension/lib/util.js";
+import { deepFind, describeShape, fingerprint, knownFrom, parseMoney, parseSteamDate, request, toDate } from "../extension/lib/util.js";
 import { splitName } from "../extension/lib/ui.js";
 import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "../extension/lib/steam-store.js";
-import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, unknownTypes } from "../extension/lib/csfloat.js";
+import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, saleProceeds, unknownTypes } from "../extension/lib/csfloat.js";
 import { buildSeries, compact, converter, isStale, loadPrice, priceAt, smooth } from "../extension/lib/prices.js";
 import { buildSkins, changeOf, gainOf, inventorySeries, sampleDays, totals } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
-import { analyze, syncInventory, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
+import { analyze, forgetMarks, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
+import { recordStock, rewind } from "../extension/lib/stock.js";
+import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib/steam-history.js";
+import { historyReport, historyShape, maskText } from "../extension/lib/history-report.js";
 
 const lines = [];
 let failed = 0;
@@ -147,7 +150,7 @@ await test("Markt im echten Format: Kauf mit Gebühr, Verkauf netto, Euro", () =
 await test("CSFloat-Verkäufe zählen nach Gebühren", () => {
   const sales = ["a", "b"].map((id) => normalizeTrade({ state: "verified", created_at: "2025-01-02T10:00:00Z", contract_id: id, contract: { price: 1000 } }, "seller"));
   const tx = [{ type: "contract_sold", balance_offset: 0, details: { contract_id: "a" } }, { type: "trade_verified", balance_offset: 980, details: { contract_id: "a" } }];
-  eq(applySaleProceeds(sales, tx).map((s) => [s.cents, s.feeCents ?? null, !!s.gross]), [[980, 20, false], [1000, null, true]]);
+  eq(applySaleProceeds(sales, saleProceeds(tx)).map((s) => [s.cents, s.feeCents ?? null, !!s.gross]), [[980, 20, false], [1000, null, true]]);
 });
 const ecb = "KEY,FREQ,TIME_PERIOD,OBS_VALUE\nX,D,2025-01-03,1.03\nX,D,2025-01-06,1.04\n";
 await test("EZB-Kurse, am Wochenende der letzte Bankarbeitstag", async () => {
@@ -259,11 +262,145 @@ await test("Preisabruf bei CSFloat ohne Key", async () => {
     eq([url.endsWith("/history/%E2%98%85%20M9%20%7C%20X/graph"), init.credentials, init.headers], [true, "omit", undefined]);
     return res;
   } });
-  eq(await load(json([])), { at: 20000 * DAY, d: [], c: [] });
+  eq(await load(json([])), { at: 20000 * DAY, offer: null, d: [], c: [] });
   eq((await load(json([sale(19990, 150)]))).c, [150]);
   eq(/bremst/.test((await load(json({}, 429)).catch((e) => e)).message), true);
-  eq([isStale(undefined), isStale({ at: 0, d: [1] }, 19 * 36e5), isStale({ at: 0, d: [1] }, 21 * 36e5), isStale({ at: 0, d: [] }, 21 * 36e5)], [true, false, true, false]);
 });
+await test("Preisverläufe werden nur neu geladen, wenn sich etwas getan hat", () => {
+  const stale = (days, offer, now, owned = true) => isStale({ at: 0, offer, d: [1] }, { offer: now, owned }, days * DAY);
+  eq([isStale(undefined), stale(0.5, 100, 900), stale(3, 1000, 1040), stale(3, 1000, 1060), stale(3, 1000, 940), stale(8, 1000, 1000)], [true, false, false, true, true, true]);
+  // Bei Centartikeln ist jeder Cent ein großer Sprung, bei verkauften Artikeln eilt es nicht.
+  eq([stale(3, 3, 5), stale(3, 1000, 1100, false), stale(3, 1000, 1200, false), stale(8, 1000, 1000, false), stale(31, 1000, 1000, false)], [false, false, true, false, true]);
+  // Verläufe älterer Versionen kennen das Angebot noch nicht.
+  eq([stale(3, undefined, 1000), stale(8, undefined, 1000)], [false, true]);
+});
+await test("Bekannte Einträge wiederfinden", () => {
+  const at = (prints, head, need) => knownFrom([...prints], { head: [...head], need });
+  eq([at("xyabcdefghijkl", "abcdefghijkl"), at("abcdefghijkl", "abcdefghijkl"), at("abc", "abcdefghijkl"), at("xabc", "abc"), at("abc", "")], [2, 0, -1, 1, -1]);
+  // Gleich aussehende Einträge: Der neue wird nicht übersehen.
+  eq([at("aaaabcdefghij", "aaabcdefghij"), at("xabcdefghijklm", "abXdefghijklm")], [1, -1]);
+  // Ein offener Trade weiter hinten muss mit verglichen werden.
+  eq([at("abcdefghijkl", "abcdefghijklmnop", 12), at("abcdefghijkl", "abcdefghijklmnop", 13)], [0, -1]);
+  eq(fingerprint("a") !== fingerprint("b") && fingerprint("a") === fingerprint("a"), true);
+});
+
+const plain = ({ entries, icons, cash, open, complete, error }) => ({ entries, icons: icons && Object.entries(icons).sort(), cash, open, complete, error });
+await test("Markt: beim nächsten Mal wird nur Neues geladen", async () => {
+  const make = (i) => ({ listing: { listingid: String(i) }, event_type: 4, time_event: 1700000000 + i, purchase: { paid_amount: "100", paid_fee: "15", currencyid: "2003" }, description: { appid: 730, market_hash_name: `Item ${i}`, icon_url: `i${i}` } });
+  let rows = Array.from({ length: 250 }, (_, i) => make(250 - i));
+  let calls = 0;
+  const options = { pauseMs: 0, fetchFn: async (url) => {
+    calls++;
+    const [start, count] = JSON.parse(new URL(url).searchParams.get("qp"));
+    return json({ data: { eResult: 1, rgItems: rows.slice(start, start + count), cTotal: rows.length } });
+  } };
+  const sync = async (previous, now) => { calls = 0; return syncSource("market", JSON.parse(JSON.stringify(previous ?? null)), options, now); };
+  const first = await sync(null, 1000);
+  eq([calls, first.entries.length, first.fullAt], [3, 250, 1000]);
+  eq([(await sync(first, 2000)).entries.length, calls], [250, 1]);
+  rows = [make(252), make(251), ...rows];
+  const second = await sync(first, 3000);
+  eq([calls, second.entries.length, second.entries[0].name, second.syncedAt, second.fullAt], [1, 252, "Item 252", 3000, 1000]);
+  eq(plain(second), plain(await sync(null, 3000)));
+  eq([(await sync(second, 4000)).entries.length, calls], [252, 1]);
+  // Fehlt weiter hinten etwas, stimmt die Gesamtzahl nicht mehr: alles neu.
+  rows.splice(200, 1);
+  eq([(await sync(second, 4000)).entries.length, calls], [251, 3]);
+  eq([(await sync(first, 1000 + 31 * DAY)).fullAt, calls], [1000 + 31 * DAY, 3]);
+  await sync(forgetMarks({ market: second }).market, 5000);
+  eq(calls, 3);
+  await sync({ ...second, format: 0 }, 5000);
+  eq(calls, 3);
+});
+await test("Kaufverlauf: beim nächsten Mal wird nur Neues geladen", async () => {
+  const make = (i) => row(`${1 + (i % 28)}. März ${2000 + i}`, "<div>Counter-Strike 2</div><div>Key</div>", "Kauf im Spiel", `${i},35€`);
+  let rows = Array.from({ length: 60 }, (_, i) => make(80 - i));
+  let calls = 0;
+  const page = (start) => ({ html: rows.slice(start, start + 20).join(""), cursor: start + 20 < rows.length ? { n: start + 20 } : null });
+  const options = { pauseMs: 0, fetchFn: async (url, init) => {
+    calls++;
+    if (init.method) return json(page(Number(init.body.get("cursor[n]"))));
+    const { html, cursor } = page(0);
+    return new Response(`<table class="wallet_history_table"><tbody>${html}</tbody></table><script>var g_sessionID = "abc"; var g_historyCursor = ${JSON.stringify(cursor)};<\/script>`);
+  } };
+  const sync = async (previous) => { calls = 0; return syncSource("shop", JSON.parse(JSON.stringify(previous ?? null)), options, 1000); };
+  const first = await sync();
+  eq([calls, first.entries.length], [3, 60]);
+  rows = [make(81), ...rows];
+  const second = await sync(first);
+  eq([calls, second.entries.length], [1, 61]);
+  eq(plain(second), plain(await sync()));
+  // Zu viel Neues für die erste Seite: weiterladen, bis Bekanntes kommt.
+  rows = [...Array.from({ length: 15 }, (_, i) => make(99 - i)), ...rows];
+  eq([(await sync(second)).entries.length, calls], [76, 2]);
+  // Andere Sprache: Nichts passt mehr zusammen, also alles neu.
+  rows = rows.map((r) => r.replace("Kauf im Spiel", "In-Game Purchase"));
+  eq([(await sync(second)).entries.length, calls], [76, 4]);
+});
+await test("CSFloat: nur Neues, offene Trades und Gutschriften werden nachgetragen", async () => {
+  const at = (i) => new Date(1.7e12 + i * 36e5).toISOString();
+  const deal = (i, state = "verified") => ({ id: `t${i}`, contract_id: `c${i}`, state, created_at: at(i), buyer_id: "me", contract: { price: 1000 + i, item: { market_hash_name: `Item ${i}`, icon_url: `i${i}`, rarity: 5 } } });
+  const paid = (i) => ({ id: `v${i}`, type: "trade_verified", balance_offset: 900 + i, created_at: at(i), details: { contract_id: `c${i}` } });
+  const down = (from, count, fn) => Array.from({ length: count }, (_, i) => fn(from - i));
+  let [buyer, seller, tx] = [down(130, 130, (i) => deal(i)), down(1120, 120, (i) => deal(i)), [...down(1120, 120, paid), { id: "d", type: "deposit", balance_offset: 5000, created_at: at(0) }]];
+  let calls = [];
+  const options = { key: "k", pauseMs: 0, fetchFn: async (url) => {
+    const u = new URL(url);
+    const list = u.pathname.endsWith("transactions") ? tx : u.searchParams.get("role") === "buyer" ? buyer : seller;
+    calls.push(list === tx ? "tx" : list === buyer ? "b" : "s");
+    const page = Number(u.searchParams.get("page")) * 50;
+    return json({ [list === tx ? "transactions" : "trades"]: list.slice(page, page + 50), count: list.length });
+  } };
+  const sync = async (previous) => { calls = []; return syncSource("csfloat", JSON.parse(JSON.stringify(previous ?? null)), options, 1000); };
+  const same = async (state) => { const seen = calls.join(""); eq(plain(state), plain(await sync())); return seen; };
+  let state = await sync();
+  eq([state.error, state.entries.length, await same(state)], [null, 250, "bbbsssttxtxtx".replace("ttxtxtx", "txtxtx")]);
+  state = await sync(state);
+  eq(await same(state), "bstx");
+  // Ein Verkauf beginnt und zählt noch nicht.
+  seller = [deal(1121, "pending"), ...seller];
+  state = await sync(state);
+  eq([state.open, state.entries.length, await same(state)], [1, 250, "bstx"]);
+  // Er wird fertig: Diese Liste wird ganz geladen, der Erlös kommt aus der neuen Buchung.
+  seller = [deal(1122), deal(1121), ...seller.slice(1)];
+  tx = [paid(1121), ...tx];
+  state = await sync(state);
+  eq([state.open, state.entries.length, await same(state)], [0, 252, "bssstx"]);
+  eq(state.entries.find((e) => e.name === "Item 1122").gross, true);
+  // Kommt die Buchung erst später, wird der Betrag nachgetragen.
+  tx = [paid(1122), ...tx];
+  state = await sync(state);
+  eq([state.entries.find((e) => e.name === "Item 1122").cents, await same(state)], [2022, "bstx"]);
+  // Ein offener Trade, der hinter 60 neueren liegt, darf nicht aus dem Blick geraten.
+  buyer = [...down(300, 60, (i) => deal(i)), deal(131, "pending"), ...buyer];
+  state = await sync(state);
+  buyer = buyer.map((t) => (t.id === "t131" ? deal(131) : t));
+  state = await sync(state);
+  eq([state.open, state.entries.some((e) => e.name === "Item 131")], [0, true]);
+  await same(state);
+});
+await test("Wechselkurse werden nur ergänzt", async () => {
+  const urls = [];
+  const options = { fetchFn: async (url) => (urls.push(url.match(/startPeriod=([\d-]+)/)[1]), new Response("TIME_PERIOD,OBS_VALUE\n2025-01-07,1.05\n")) };
+  const known = { "2019-12-23": 1.1, "2025-01-06": 1.04 };
+  eq(await syncRates({}, known, options), { ...known, "2025-01-07": 1.05 });
+  await syncRates({}, {}, options);
+  await syncRates({ csfloat: { entries: [{ currency: "USD", time: Date.UTC(2018, 5, 15, 12) }] } }, known, options);
+  eq(urls, ["2024-12-27", "2019-12-22", "2018-06-05"]);
+});
+await test("Bestand: Änderungen werden festgehalten und lassen sich zurückrechnen", () => {
+  const item = (name, count) => ({ name, count, icon: `${name}.png`, color: null });
+  let stock = recordStock(null, [item("A", 2), item("B", 1)], 10);
+  eq([stock.since, stock.changes], [10, []]);
+  stock = recordStock(stock, [item("A", 2), item("B", 1)], 20);
+  eq([stock.at, stock.changes], [20, []]);
+  stock = recordStock(stock, [item("A", 5), item("C", 1)], 30);
+  eq([stock.since, stock.counts, stock.changes, Object.keys(stock.looks)], [10, { A: 5, C: 1 }, [{ from: 20, to: 30, diff: { A: 3, B: -1, C: 1 } }], ["A", "B", "C"]]);
+  const events = [{ time: 30, items: [{ name: "A", change: 3 }, { name: "B", change: -1 }] }, { time: 20, items: [{ name: "C", change: 1 }, { name: "D", change: 2 }] }];
+  eq(rewind(stock.counts, events, 25), { counts: { A: 2, C: 1, B: 1 }, short: {} });
+  eq(rewind(stock.counts, events), { counts: { A: 2, B: 1 }, short: { D: 2 } });
+});
+
 await test("Verbindungsfehler nennen den Grund", async () => {
   const failing = (second) => async (url, init) => {
     if (init.redirect !== "manual") throw new TypeError("Failed to fetch");
@@ -340,6 +477,51 @@ await test("Artikelnamen in Waffe, Name und Zustand zerlegen", () => {
   eq(splitName("Sticker | Natus Vincere (Holo) | Austin 2025"), { kind: "Sticker", title: "Natus Vincere (Holo)", detail: "Austin 2025" });
   eq(splitName("★ Karambit"), { kind: "Artikel", title: "★ Karambit", detail: "" });
   eq(splitName("Glove Case").kind, "Kiste");
+});
+
+const historyRow = (date, clock, about, groups) => `<div class="tradehistoryrow"><div class="tradehistory_date">${date}<div class="tradehistory_timestamp">${clock}</div></div><div class="tradehistory_content"><div class="tradehistory_event_description">${about}</div>
+  ${groups.map(([sign, ids]) => `<div class="tradehistory_items tradehistory_items_withimages"><div class="tradehistory_items_plusminus">${sign}</div><div class="tradehistory_items_group">${ids.map((id) => `<a class="history_item economy_item_hoverable" id="h${id}" data-appid="730" data-classid="${id}" data-instanceid="0" data-contextid="2" data-amount="1"><span class="history_item_name">x</span></a>`).join("")}</div></div>`).join("")}</div></div>`;
+const historyTexts = { "730": Object.fromEntries([["1", "Fracture Case"], ["2", "AK-47 | Redline (Field-Tested)"], ["3", "Fracture Case Key"]].map(([id, name]) => [`${id}_0`, { market_hash_name: name, icon_url: `i${id}` }])) };
+const historySteam = (calls, over = {}) => async (url) => {
+  const u = new URL(url);
+  calls.push(u.pathname + (u.searchParams.has("ajax") ? "+" : ""));
+  if (over.login) return withUrl(new Response(""), "https://steamcommunity.com/login/home/?goto=x");
+  if (u.searchParams.has("ajax")) {
+    eq([u.searchParams.get("cursor[time]"), u.searchParams.get("cursor[s]"), u.searchParams.get("app[]"), u.searchParams.get("sessionid")], ["1700", "9", "730", "abc"]);
+    if (over.blocked-- > 0) return json(null, 429);
+    return json({ success: true, num: 1, cursor: null, descriptions: historyTexts, apps: { 730: { name: "Counter-Strike 2" } }, html: historyRow("5 Jan, 2024", "12:05am", 'You traded with <a href="x">Geheimer Freund</a>.', [["+", [1]], ["+", [3]]]) });
+  }
+  return withUrl(new Response(`<div id="inventory_history_table">${historyRow("7 Jan, 2024", "2:46pm", "Unlocked a container", [["-", [1, 3]], ["+", [2]]])}</div>
+    <script>var g_sessionID = "abc"; g_historyCursor = {"time":1700,"time_frac":0,"s":"9"}; var g_rgHistoryInventory = ${JSON.stringify({ ...historyTexts, x: '"};{' })}; var g_strProfileURL = "https://steamcommunity.com/id/geheim";<\/script>`), `https://steamcommunity.com/id/geheim/inventoryhistory/${over.noFilter && u.pathname.startsWith("/my") ? "" : u.search}`);
+};
+await test("Steam-Inventarverlauf lesen", async () => {
+  const calls = [];
+  const shape = historyShape();
+  const r = await loadInventoryHistory({ fetchFn: historySteam(calls), pauseMs: 0, onPage: shape.add });
+  eq([r.error, calls], [null, ["/my/inventoryhistory/", "/id/geheim/inventoryhistory/+"]]);
+  const brief = r.items.map((e) => [new Date(e.time).toString().slice(4, 21), e.items.map((i) => [i.name, i.change])]);
+  eq(brief, [["Jan 07 2024 14:46", [["Fracture Case", -1], ["Fracture Case Key", -1], ["AK-47 | Redline (Field-Tested)", 1]]], ["Jan 05 2024 00:05", [["Fracture Case", 1], ["Fracture Case Key", 1]]]]);
+  eq(rewind({ "AK-47 | Redline (Field-Tested)": 1 }, r.items), { counts: {}, short: {} });
+
+  const time = r.items[0].time - 36e5;
+  const report = JSON.stringify([historyReport(r.items, { stock: { "AK-47 | Redline (Field-Tested)": 1, "Gamma Case": 2 }, protectedMissing: false, ledger: { market: { entries: [{ name: "AK-47 | Redline (Field-Tested)", kind: "purchase", time }] } } }), shape.report()]);
+  for (const secret of ["Redline", "Fracture", "Gamma", "eheim", "Freund", "1700", "abc"]) if (report.includes(secret)) throw new Error(`enthält ${secret}`);
+  for (const part of ['"You traded with •"', '"Unlocked a container"', '"Behälter":2', '"1 h":1', '"9 aaa, 9999":2', '"9:99aa":1', '"g_rgHistoryInventory"', '"data-classid"', '"oldest":"2024-01"']) if (!report.includes(part)) throw new Error(`${part} fehlt in ${report}`);
+});
+await test("Steam-Inventarverlauf: Umleitung, Bremse und fehlende Anmeldung", async () => {
+  let calls = [];
+  eq([(await loadInventoryHistory({ fetchFn: historySteam(calls, { noFilter: true }), pauseMs: 0 })).items.length, calls.length], [2, 3]);
+  calls = [];
+  let waits = 0;
+  const options = { pauseMs: 0, blockedMs: 0, onWait: () => waits++ };
+  eq([(await loadInventoryHistory({ fetchFn: historySteam(calls, { blocked: 2 }), ...options })).error, waits], [null, 2]);
+  const cut = await loadInventoryHistory({ fetchFn: historySteam([], { blocked: 9 }), ...options });
+  eq([cut.items.length, /bremst/.test(cut.error.message)], [1, true]);
+  const error = await loadInventoryHistory({ fetchFn: historySteam([], { login: true }) }).catch((e) => e);
+  eq(/Nicht bei Steam angemeldet/.test(error.message), true);
+  eq([parseClock("2:46pm"), parseClock("12:05am"), parseClock("12:30 PM"), parseClock("14:46"), parseClock("")], [[14, 46], [0, 5], [12, 30], [14, 46], null]);
+  eq([readVariable("g_a = null; g_b = 1", "g_a"), readVariable("x", "g_a"), readVariable('g_a={"b":"\\"}"};', "g_a")], [null, null, { b: '"}' }]);
+  eq(maskText(null), "(ohne Text)");
 });
 
 lines.push(failed ? `${failed} FEHLGESCHLAGEN` : `ALLE ${lines.length} BESTANDEN`);

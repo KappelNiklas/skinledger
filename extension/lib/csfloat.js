@@ -1,4 +1,4 @@
-import { SourceError, request, sleep, toDate } from "./util.js";
+import { HEAD, SourceError, fingerprint, knownFrom, request, sleep, toDate } from "./util.js";
 
 const API = "https://csfloat.com/api/v1";
 const PAGE_SIZE = 50;
@@ -32,9 +32,14 @@ function rowsOf(body, name) {
   return rows;
 }
 
-async function loadPages(path, name, options) {
-  const { signal, onProgress = () => {}, pauseMs = PAUSE_MS } = options;
+/**
+ * Lädt eine Liste, neueste Einträge zuerst. `known`, `partial` und `mark` wie bei
+ * `loadMarketHistory`; `stateOf` nennt, was sich an einem Eintrag noch ändern kann.
+ */
+async function loadPages(path, name, stateOf, options) {
+  const { signal, onProgress = () => {}, pauseMs = PAUSE_MS, known } = options;
   const items = [];
+  const prints = [];
   const seen = new Set();
   let total = null;
   try {
@@ -48,24 +53,29 @@ async function loadPages(path, name, options) {
         if (seen.has(id)) continue;
         seen.add(id);
         items.push(row);
+        prints.push(fingerprint(JSON.stringify([id, ...stateOf(row)])));
         added++;
       }
       onProgress(items.length, total);
       // Auch bei weniger Zeilen als angefragt weiterladen: CSFloat könnte `limit` kürzen.
       if (!added || (total !== null && items.length >= total)) break;
+      const at = knownFrom(prints, known);
+      if (at >= 0 && total === (known.total === null ? null : known.total + at)) {
+        return { items: items.slice(0, at), total, error: null, partial: true, mark: { head: [...prints.slice(0, at), ...known.head].slice(0, HEAD), total } };
+      }
       await sleep(pauseMs, signal);
     }
   } catch (error) {
     if (!items.length) throw error;
     return { items, total, error };
   }
-  return { items, total, error: null };
+  return { items, total, error: null, mark: { head: prints.slice(0, HEAD), total } };
 }
 
 const STATES = "state=queued,pending,verified,failed,cancelled";
 
-export const loadTrades = (role, options) => loadPages(`/me/trades?role=${role}&${STATES}`, "trades", options);
-export const loadTransactions = (options) => loadPages("/me/transactions?order=desc", "transactions", options);
+export const loadTrades = (role, options) => loadPages(`/me/trades?role=${role}&${STATES}`, "trades", (t) => [t.state], options);
+export const loadTransactions = (options) => loadPages("/me/transactions?order=desc", "transactions", (tx) => [tx.type, tx.balance_offset], options);
 
 const DONE = new Set(["verified"]);
 const DEAD = new Set(["failed", "cancelled"]);
@@ -89,19 +99,17 @@ export function normalizeTrade(raw, role) {
   };
 }
 
-/**
- * Verkäufe netto: `trade_verified` bucht den Erlös nach Gebühren aufs Guthaben.
- * Ohne passende Buchung bleibt der Verkaufspreis stehen und `gross` ist gesetzt.
- */
-export function applySaleProceeds(sales, transactions) {
-  const proceeds = new Map();
-  for (const tx of transactions) {
-    if (tx.type === "trade_verified" && tx.details?.contract_id) {
-      proceeds.set(tx.details.contract_id, Number(tx.balance_offset));
-    }
-  }
+/** Gutschriften nach Gebühren je Vertrag: `trade_verified` bucht den Verkaufserlös aufs Guthaben. */
+export function saleProceeds(transactions) {
+  return Object.fromEntries(transactions
+    .filter((tx) => tx.type === "trade_verified" && tx.details?.contract_id)
+    .map((tx) => [tx.details.contract_id, Number(tx.balance_offset)]));
+}
+
+/** Verkäufe netto. Ohne passende Gutschrift bleibt der Verkaufspreis stehen und `gross` ist gesetzt. */
+export function applySaleProceeds(sales, proceeds) {
   return sales.map((sale) => {
-    const net = proceeds.get(sale.contractId);
+    const net = proceeds[sale.contractId];
     if (!(net > 0) || sale.cents === null || net > sale.cents) return { ...sale, gross: true };
     return { ...sale, cents: net, feeCents: sale.cents - net };
   });

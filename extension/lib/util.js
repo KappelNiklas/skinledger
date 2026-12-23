@@ -88,6 +88,40 @@ export function parseSteamDate(text) {
   return m === undefined ? null : new Date(Number(year[1]), m, Number(day[1]));
 }
 
+/** Kurzer Fingerabdruck, um Einträge wiederzuerkennen, ohne sie doppelt zu speichern. */
+export function fingerprint(text) {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+
+/** So viele Fingerabdrücke der neuesten Einträge merkt sich jede Quelle. */
+export const HEAD = 50;
+const SURE = 10;
+
+/**
+ * Stelle, ab der die geladenen Einträge (neueste zuerst) vom letzten Mal bekannt sind, sonst -1.
+ * Weil sich gleich aussehende Einträge wiederholen können, muss eine ganze Reihe passen,
+ * mindestens `need` Einträge.
+ */
+export function knownFrom(prints, { head = [], need = 0 } = {}) {
+  if (!head.length) return -1;
+  const least = Math.min(head.length, Math.max(SURE, need));
+  for (let at = 0; at + least <= prints.length; at++) {
+    const length = Math.min(head.length, prints.length - at);
+    let i = 0;
+    while (i < length && prints[at + i] === head[i]) i++;
+    if (i === length) return at;
+  }
+  return -1;
+}
+
 const ENUM_KEY = /(type|status|state|action|currency|currencyid|role|appid)$/i;
 
 /**

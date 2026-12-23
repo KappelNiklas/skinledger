@@ -77,7 +77,8 @@ export function buildSeries(raw, offerUsd, toEur, now = today()) {
     last = usd.at(-1);
   }
   const factor = scaled ? offer / last : 1;
-  const old = now - raw.d.at(-1) > OLD_DAYS;
+  // Entscheidend ist der Stand beim Laden, danach kann es weitere Verkäufe gegeben haben.
+  const old = (raw.at ? today(raw.at) : now) - raw.d.at(-1) > OLD_DAYS;
   const current = !offer ? last : old ? offer : Math.min(offer, last);
   const d = raw.d.filter((day) => day < now);
   return { d: [...d, now], c: [...d.map((day, i) => toEur(usd[i] * factor, day)), toEur(current, now)], scaled };
@@ -99,16 +100,29 @@ export function priceAt(series, day) {
   return c[lo] + ((c[lo + 1] - c[lo]) * (day - d[lo])) / (d[lo + 1] - d[lo]);
 }
 
-/** Verkaufsverlauf eines Artikels in US-Cent; `d` ist leer, wenn CSFloat keinen kennt. */
-export async function loadPrice(name, options = {}) {
+/**
+ * Verkaufsverlauf eines Artikels in US-Cent; `d` ist leer, wenn CSFloat keinen kennt.
+ * `offer` ist das günstigste Angebot beim Laden, siehe `isStale`.
+ */
+export async function loadPrice(name, { offer = null, ...options } = {}) {
   const rows = await loadSalesHistory(name, options);
   if (!Array.isArray(rows)) throw new SourceError("CSFloat liefert den Preisverlauf in einem unerwarteten Format.");
   const at = options.now ?? Date.now();
-  return { at, ...compact(rows, at) };
+  return { at, offer, ...compact(rows, at) };
 }
 
-/** Preise ändern sich täglich. Artikel ohne Verlauf bekommen selten doch noch einen. */
-export function isStale(price, now = Date.now()) {
+/** Vorher hat CSFloat keinen neuen Verkaufstag. */
+export const isFresh = (price, now = Date.now()) => now - price.at < 20 * HOUR;
+
+/**
+ * Lohnt es sich, den Verlauf neu zu laden? Die Angebote kommen bei jedem Aktualisieren für alle
+ * Artikel auf einmal. Solange sich das Angebot kaum bewegt, stimmt auch der Verlauf noch.
+ * Spätestens nach einer Woche wird er erneuert, bei Artikeln ohne Bestand nach einem Monat.
+ */
+export function isStale(price, { offer = null, owned = true } = {}, now = Date.now()) {
   if (!price) return true;
-  return now - price.at > (price.d.length ? 20 * HOUR : 72 * HOUR);
+  if (isFresh(price, now)) return false;
+  if (now - price.at > (owned ? 7 : 30) * DAY) return true;
+  if (!price.offer || !offer) return false;
+  return Math.abs(offer - price.offer) > Math.max(5, price.offer * (owned ? 0.05 : 0.15));
 }

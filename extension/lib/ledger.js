@@ -1,9 +1,9 @@
-import { SourceError } from "./util.js";
+import { HEAD, SourceError } from "./util.js";
 import { loadMarketHistory, normalizeMarketItem } from "./steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "./steam-store.js";
-import { applySaleProceeds, cashMovements, loadPriceList, loadTrades, loadTransactions, normalizeTrade, unknownTypes } from "./csfloat.js";
+import { applySaleProceeds, cashMovements, loadPriceList, loadTrades, loadTransactions, normalizeTrade, saleProceeds, unknownTypes } from "./csfloat.js";
 import { loadInventory } from "./inventory.js";
-import { loadRates, rateOn } from "./rates.js";
+import { dayKey, loadRates, rateOn } from "./rates.js";
 
 /** Reihenfolge legt auch die Farben im Diagramm fest. */
 export const SOURCES = [
@@ -14,7 +14,7 @@ export const SOURCES = [
 
 const slim = (e) => ({
   name: e.name,
-  time: e.date ? e.date.getTime() : null,
+  time: e.date ? e.date.getTime() : e.time ?? null,
   kind: e.kind,
   cents: e.cents,
   currency: e.currency,
@@ -24,66 +24,101 @@ const slim = (e) => ({
 });
 
 /** Weniger Einträge als von der Quelle angekündigt gilt auch ohne Fehlermeldung als unvollständig. */
-function problemOf({ items, total, error }) {
-  if (error || total === null || items.length >= total) return error;
+function problemOf({ items, total, error, partial }) {
+  if (error || partial || total === null || items.length >= total) return error;
   return new SourceError(`Nur ${items.length} von ${total} Einträgen geladen.`);
 }
 
 const pick = (list, field) => Object.fromEntries(list.filter((e) => e[field]).map((e) => [e.name, e[field]]));
 
-async function fetchMarket(options) {
-  const result = await loadMarketHistory(options);
+// Mit `last`, dem letzten vollständigen Stand, laden die Quellen nur, was seitdem dazukam.
+// Die Fingerabdrücke in `marks` zeigen, wo Neues aufhört. Alles davor stammt dann aus `last`.
+
+async function fetchMarket(options, last) {
+  const result = await loadMarketHistory({ ...options, known: last?.marks.list });
   const entries = result.items.map(normalizeMarketItem).filter((e) => e.isCs);
-  return { entries: entries.map(slim), icons: pick(entries, "icon"), colors: pick(entries, "color"), error: problemOf(result) };
-}
-
-async function fetchShop(options) {
-  const { items, error } = await loadStoreHistory(options);
-  return { entries: items.map(normalizeStoreRow).filter((e) => e.isCs).map(slim), error };
-}
-
-async function fetchCsfloat(options) {
-  if (!options.key) throw new SourceError("Kein API-Key eingetragen.");
-  const bought = await loadTrades("buyer", options);
-  const sold = await loadTrades("seller", options);
-  const moves = await loadTransactions(options);
-  const trades = [
-    ...bought.items.map((t) => normalizeTrade(t, "buyer")),
-    ...applySaleProceeds(sold.items.map((t) => normalizeTrade(t, "seller")), moves.items),
-  ];
+  const older = result.partial ? last : null;
   return {
-    entries: trades.filter((e) => e.status === "done").map(slim),
-    icons: pick(trades, "icon"), colors: pick(trades, "color"),
-    steamId: bought.items[0]?.buyer_id ?? sold.items[0]?.seller_id ?? null,
-    open: trades.filter((e) => e.status === "open").length,
-    cash: cashMovements(moves.items),
-    unknownTypes: unknownTypes(moves.items),
+    entries: [...entries.map(slim), ...(older?.entries ?? [])],
+    icons: { ...older?.icons, ...pick(entries, "icon") }, colors: { ...older?.colors, ...pick(entries, "color") },
+    marks: { list: result.mark }, partial: result.partial, error: problemOf(result),
+  };
+}
+
+async function fetchShop(options, last) {
+  const { items, error, partial, mark } = await loadStoreHistory({ ...options, known: last?.marks.list });
+  const entries = items.map(normalizeStoreRow).filter((e) => e.isCs).map(slim);
+  return { entries: [...entries, ...(partial ? last.entries : [])], marks: { list: mark }, partial, error };
+}
+
+/** Offene Trades ändern noch ihren Status und müssen deshalb beim nächsten Mal wieder mit dabei sein. */
+function markTrades(mark, trades) {
+  const need = trades.findLastIndex((t) => t.status === "open") + 1;
+  return mark && need <= HEAD ? { ...mark, need } : undefined;
+}
+
+async function fetchCsfloat(options, last) {
+  if (!options.key) throw new SourceError("Kein API-Key eingetragen.");
+  const load = (loader, id) => loader({ ...options, known: last?.marks[id] });
+  const bought = await load((o) => loadTrades("buyer", o), "buyer");
+  const sold = await load((o) => loadTrades("seller", o), "seller");
+  const moves = await load(loadTransactions, "moves");
+  const fresh = { buyer: bought.items.map((t) => normalizeTrade(t, "buyer")), seller: sold.items.map((t) => normalizeTrade(t, "seller")) };
+  const slimTrade = (t) => ({ ...slim(t), status: t.status, contractId: t.contractId });
+  const trades = {
+    buyer: [...fresh.buyer.map(slimTrade), ...(bought.partial ? last.trades.buyer : [])],
+    seller: [...fresh.seller.map(slimTrade), ...(sold.partial ? last.trades.seller : [])],
+  };
+  const proceeds = { ...(moves.partial ? last.proceeds : {}), ...saleProceeds(moves.items) };
+  const all = [...trades.buyer, ...applySaleProceeds(trades.seller, proceeds)];
+  const images = [...fresh.buyer, ...fresh.seller];
+  return {
+    entries: all.filter((e) => e.status === "done").map(slim), trades, proceeds,
+    icons: { ...last?.icons, ...pick(images, "icon") }, colors: { ...last?.colors, ...pick(images, "color") },
+    steamId: bought.items[0]?.buyer_id ?? sold.items[0]?.seller_id ?? last?.steamId ?? null,
+    open: all.filter((e) => e.status === "open").length,
+    cash: [...cashMovements(moves.items), ...(moves.partial ? last.cash : [])],
+    unknownTypes: [...new Set([...unknownTypes(moves.items), ...(moves.partial ? last.unknownTypes : [])])],
+    marks: { buyer: markTrades(bought.mark, trades.buyer), seller: markTrades(sold.mark, trades.seller), moves: moves.mark },
+    partial: bought.partial || sold.partial || moves.partial,
     error: problemOf(bought) ?? problemOf(sold) ?? problemOf(moves),
   };
 }
 
 const FETCHERS = { market: fetchMarket, shop: fetchShop, csfloat: fetchCsfloat };
+/**
+ * Aufbau der gespeicherten Daten je Quelle. Eine höhere Zahl lässt nur diese Quelle beim
+ * nächsten Aktualisieren einmal ganz laden, bis dahin bleibt der alte Stand sichtbar.
+ */
+const FORMATS = { market: 1, shop: 1, csfloat: 1 };
+/** Ab und zu alles laden, falls eine Quelle ältere Einträge nachträglich geändert hat. */
+const FULL_EVERY_MS = 30 * 864e5;
 
 /**
- * Lädt eine Quelle. Klappt das nur teilweise, bleibt ein früherer vollständiger
- * Stand erhalten, statt durch weniger Daten ersetzt zu werden.
+ * Lädt eine Quelle, möglichst nur Neues. Klappt das nur teilweise, bleibt ein früherer
+ * vollständiger Stand erhalten, statt durch weniger Daten ersetzt zu werden.
  */
 export async function syncSource(id, previous, options, now = Date.now()) {
+  const usable = previous?.complete && previous.format === FORMATS[id] && now - previous.fullAt < FULL_EVERY_MS;
   let result;
   try {
-    result = await FETCHERS[id](options);
+    result = await FETCHERS[id](options, usable ? previous : null);
   } catch (error) {
     result = { entries: [], error };
   }
-  if (!result.error) return { ...result, error: null, complete: true, syncedAt: now };
+  const { partial, ...data } = result;
+  if (!data.error) return { ...data, error: null, complete: true, syncedAt: now, format: FORMATS[id], fullAt: partial ? previous.fullAt : now };
   if (result.error.name === "AbortError") throw result.error;
   if (!(result.error instanceof SourceError)) console.error(result.error);
   const message = result.error instanceof SourceError ? result.error.message : `Fehler in SkinLedger: ${result.error.message}`;
   if (previous?.complete || !result.entries.length) {
     return { entries: [], syncedAt: null, complete: false, ...previous, error: message };
   }
-  return { ...result, error: message, complete: false, syncedAt: now };
+  return { ...data, error: message, complete: false, syncedAt: now };
 }
+
+/** Sorgt dafür, dass jede Quelle beim nächsten Abgleich ganz geladen wird. */
+export const forgetMarks = (ledger) => Object.fromEntries(Object.entries(ledger).map(([id, source]) => [id, { ...source, fullAt: 0 }]));
 
 /**
  * Inventar samt aktuellen CSFloat-Preisen für alle `names` und alles, was im Inventar liegt.
@@ -120,12 +155,16 @@ export async function syncInventory(previous, names, options, now = Date.now()) 
 /** Weiter zurück reichen die Preisverläufe von CSFloat nicht. */
 const RATES_SINCE = Date.UTC(2020, 0, 1);
 
-export function syncRates(ledger, options) {
+/** Alle Kurse, die gebraucht werden. Was in `known` schon steht, wird nicht nochmal geladen. */
+export async function syncRates(ledger, known, options) {
   const times = Object.values(ledger)
     .flatMap((s) => [...(s?.entries ?? []), ...(s?.cash ?? [])])
     .filter((e) => e.currency === "USD" && e.time)
     .map((e) => e.time);
-  return loadRates(new Date(Math.min(RATES_SINCE, ...times)), options);
+  const since = new Date(Math.min(RATES_SINCE, ...times));
+  const days = Object.keys(known).sort();
+  const covered = days.length && days[0] <= dayKey(since);
+  return { ...known, ...(await loadRates(covered ? new Date(days.at(-1)) : since, options)) };
 }
 
 /** Alle Einträge in Euro. Was sich nicht umrechnen lässt, bekommt eur = null. */

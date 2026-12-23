@@ -1,15 +1,18 @@
 /**
  * Dateien einer entpackten Erweiterung gelten sofort, das Manifest mit den Berechtigungen aber
- * erst nach dem Neuladen unter brave://extensions. true heißt: Das steht noch aus.
+ * erst nach dem Neuladen unter brave://extensions. true heißt: Das steht noch aus. Hat sich an
+ * den Berechtigungen nichts geändert, reicht es, die Seite neu zu laden.
  */
 export async function needsReload() {
+  const rights = (manifest) => JSON.stringify([...manifest.permissions, ...manifest.host_permissions].sort());
   try {
-    const onDisk = await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json();
-    return onDisk.version !== chrome.runtime.getManifest().version;
+    return rights(await manifestOnDisk()) !== rights(chrome.runtime.getManifest());
   } catch {
     return false;
   }
 }
+
+export const manifestOnDisk = async () => (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json();
 
 export const openExtensionPage = () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
 

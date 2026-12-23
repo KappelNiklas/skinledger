@@ -10,6 +10,7 @@ const MOVERS = 5;
 
 const view = { inventoryRange: "365", status: "all", shown: PAGE, lot: null, detailRange: "buy" };
 let state;
+let onOpen;
 let setInventoryRange;
 let setStatus;
 let setDetailRange;
@@ -267,6 +268,7 @@ function openLot(lot, range) {
   if (!$("skin").open) $("skin").showModal();
   renderDetail();
   $("skin").scrollTop = 0;
+  onOpen(lot.skin.name);
 }
 
 /** Nach neuen Daten: denselben Skin mit frischen Werten zeigen. */
@@ -278,8 +280,9 @@ export function refreshDetail() {
   renderDetail();
 }
 
-export function initSkins(shared) {
+export function initSkins(shared, refreshPrice) {
   state = shared;
+  onOpen = refreshPrice;
   setInventoryRange = radioGroup("inventory-range", (range) => {
     view.inventoryRange = range;
     renderInventory();

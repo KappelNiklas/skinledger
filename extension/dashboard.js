@@ -1,6 +1,7 @@
-import { SOURCES, syncInventory, syncRates, syncSource, toCash, toEntries } from "./lib/ledger.js";
-import { buildSeries, converter, isStale, loadPrice } from "./lib/prices.js";
+import { SOURCES, forgetMarks, syncInventory, syncRates, syncSource, toCash, toEntries } from "./lib/ledger.js";
+import { buildSeries, converter, isFresh, isStale, loadPrice } from "./lib/prices.js";
 import { buildSkins } from "./lib/portfolio.js";
+import { recordStock } from "./lib/stock.js";
 import { blockedSites, needsReload, openExtensionPage } from "./lib/install.js";
 import { SourceError, sleep } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
@@ -9,13 +10,13 @@ import { initSkins, refreshDetail, renderInventory, renderSkins } from "./view-s
 
 const store = chrome.storage.local;
 const PRICE_KEY = "float:";
-/** Aufbau der gespeicherten Daten. Ältere werden beim Öffnen neu geladen. */
+/** Daten von vor Version 0.5.0 lassen sich nicht mehr anzeigen und werden beim Öffnen neu geladen. */
 const SCHEMA = 5;
 const PRICE_PAUSE_MS = 700;
 const RENDER_EVERY_MS = 4000;
 
 const state = {
-  ledger: {}, rates: {}, ratesError: null, inventory: null, priceError: null, blocked: [], outdated: false, mode: "spent",
+  ledger: {}, rates: {}, ratesError: null, inventory: null, stock: null, priceError: null, blocked: [], outdated: false, mode: "spent",
   // Verkaufsverläufe in Dollar wie gespeichert, daraus berechnete Preise in Euro für die Anzeige.
   rawPrices: {}, prices: {},
   entries: [], cash: [], skins: [],
@@ -81,14 +82,34 @@ function updateSeries(name) {
   else delete state.prices[name];
 }
 
+async function fetchPrice(name) {
+  const raw = await loadPrice(name, { offer: state.inventory?.floatPrices?.[name] });
+  state.rawPrices[name] = raw;
+  updateSeries(name);
+  await store.set({ [PRICE_KEY + name]: raw });
+}
+
+/** Wer einen Skin öffnet, sieht einen aktuellen Verlauf, auch wenn der eigentlich noch reichen würde. */
+async function refreshPrice(name) {
+  if (pricing || !state.rawPrices[name] || isFresh(state.rawPrices[name])) return;
+  try {
+    await fetchPrice(name);
+    refreshDetail();
+  } catch (error) {
+    // Der gespeicherte Verlauf bleibt stehen.
+    if (!(error instanceof SourceError)) console.error(error);
+  }
+}
+
 /** Lädt fehlende oder veraltete Preisverläufe nacheinander, das Inventar zuerst. */
 async function loadPrices({ onlyMissing = false } = {}) {
   if (pricing) return;
   const last = (skin) => skin.buys.at(-1)?.time ?? 0;
+  const stale = ({ name, owned }) => isStale(state.rawPrices[name], { offer: state.inventory?.floatPrices?.[name], owned: owned > 0 });
   const queue = [...state.skins]
     .sort((a, b) => Boolean(b.owned) - Boolean(a.owned) || last(b) - last(a))
-    .map((s) => s.name)
-    .filter((n) => (onlyMissing ? !state.rawPrices[n] : isStale(state.rawPrices[n])));
+    .filter((skin) => (onlyMissing ? !state.rawPrices[skin.name] : stale(skin)))
+    .map((s) => s.name);
   if (!queue.length) return;
   pricing = true;
   state.priceError = null;
@@ -99,10 +120,7 @@ async function loadPrices({ onlyMissing = false } = {}) {
     for (const [i, name] of queue.entries()) {
       $("price-text").textContent = `Preisverläufe werden geladen: ${num(i + 1)} von ${num(queue.length)}. Lass die Seite so lange offen.`;
       $("price-bar").value = i;
-      const raw = await loadPrice(name);
-      state.rawPrices[name] = raw;
-      updateSeries(name);
-      await store.set({ [PRICE_KEY + name]: raw });
+      await fetchPrice(name);
       // Nicht nach jedem Preis neu zeichnen, sonst springt die Seite unter der Maus.
       if (Date.now() - rendered > RENDER_EVERY_MS && $("tooltip").hidden && activeView() !== "ausgaben") {
         render();
@@ -138,6 +156,8 @@ async function sync() {
   $("source-status").replaceChildren(...Object.values(lines));
   $("source-status").hidden = false;
   try {
+    // Jeder Teil wird gleich gespeichert. Wer die Seite währenddessen neu lädt, macht dort weiter.
+    await store.set({ syncing: true });
     const { csfloatKey: key } = await store.get("csfloatKey");
     state.blocked = await blockedSites();
     await Promise.all(SOURCES.map(async ({ id }) => {
@@ -145,20 +165,26 @@ async function sync() {
         lines[id].textContent = `${names[id]}: ${num(n)}${total === null ? "" : ` von ${num(total)}`} Einträge geladen …`;
       };
       state.ledger[id] = await syncSource(id, state.ledger[id], { key, onProgress });
+      await store.set({ ledger: state.ledger });
       done(id, !state.ledger[id].error);
     }));
     const traded = [...new Set(["market", "csfloat"].flatMap((id) => (state.ledger[id]?.entries ?? []).map((e) => e.name)))];
+    // Unvollständig geladen sähe ein Inventar so aus, als wären Artikel verschwunden.
+    const whole = (inventory) => inventory?.items && !inventory.error && !inventory.protectedMissing;
+    if (!state.stock && whole(state.inventory)) state.stock = recordStock(null, state.inventory.items, state.inventory.syncedAt);
     state.inventory = await syncInventory(state.inventory, traded, { fallbackId: state.ledger.csfloat?.steamId });
+    if (whole(state.inventory)) state.stock = recordStock(state.stock, state.inventory.items, state.inventory.syncedAt);
+    await store.set({ inventory: state.inventory, stock: state.stock });
     done("inventory", !state.inventory.error);
     try {
-      // Ältere Kurse bleiben gespeichert, falls die EZB einmal nicht erreichbar ist.
-      state.rates = { ...state.rates, ...(await syncRates(state.ledger)) };
+      state.rates = await syncRates(state.ledger, state.rates);
       state.ratesError = null;
     } catch (error) {
       state.ratesError = error.message;
     }
-    await store.set({ ledger: state.ledger, rates: state.rates, inventory: state.inventory, schema: SCHEMA });
+    await store.set({ rates: state.rates, schema: SCHEMA });
   } finally {
+    await store.remove("syncing");
     syncing = false;
     $("sync").disabled = false;
     $("sync").textContent = "Aktualisieren";
@@ -193,6 +219,13 @@ $("settings").addEventListener("close", async () => {
   if (key) await store.set({ csfloatKey: key });
   else await store.remove("csfloatKey");
 });
+$("reload-all").addEventListener("click", async () => {
+  if (syncing) return;
+  $("settings").close();
+  state.ledger = forgetMarks(state.ledger);
+  await store.set({ ledger: state.ledger });
+  sync();
+});
 $("wipe").addEventListener("click", async () => {
   // Zweiter Klick bestätigt, damit nichts aus Versehen verschwindet.
   if (!$("wipe").dataset.armed) {
@@ -211,18 +244,18 @@ $("wipe").addEventListener("click", async () => {
 async function start() {
   [state.outdated, state.blocked] = [await needsReload(), await blockedSites()];
   initSpending(state, () => store.set({ mode: state.mode }));
-  initSkins(state);
+  initSkins(state, refreshPrice);
   const saved = await store.get(null);
-  Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, mode: saved.mode ?? "spent" });
+  Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, stock: saved.stock ?? null, mode: saved.mode ?? "spent" });
   for (const [key, raw] of Object.entries(saved)) {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;
   }
   // Bis Version 0.4.1 lagen hier Steam-Preise.
   await store.remove(Object.keys(saved).filter((key) => key.startsWith("price:")));
   rebuild();
-  // Daten älterer Versionen sind unvollständig. Sonst nur unterbrochenes Laden fortsetzen.
+  // Nach dem Öffnen gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt.
   if (state.outdated) return;
-  if (state.entries.length && saved.schema !== SCHEMA) sync();
+  if (saved.syncing || (state.entries.length && saved.schema !== SCHEMA)) sync();
   else loadPrices({ onlyMissing: true });
 }
 

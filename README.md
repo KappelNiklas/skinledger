@@ -10,7 +10,7 @@ Zeigt, was du bei Steam und CSFloat für CS ausgegeben hast und wie sich die Pre
 - **Inventar**: heutiger Wert auf CSFloat, Verlauf über bis zu drei Jahre, Ergebnis seit Kauf, größte Gewinner und Verlierer.
 - **Skins**: jeder gekaufte oder vorhandene Artikel als Karte mit Kaufpreis, Verkaufspreis, heutigem Preis und Gewinn oder Verlust. Ein Klick zeigt den ganzen Preisverlauf mit den eigenen Käufen und Verkäufen.
 
-`test.html` (Link in den Einstellungen) zeigt, was jede Quelle liefert.
+`test.html` (Link in den Einstellungen) zeigt, was jede Quelle liefert. Dort lässt sich auch der Steam-Inventarverlauf prüfen, aus dem das Inventar an einem früheren Tag entstehen soll.
 
 ## Installieren
 
@@ -19,7 +19,7 @@ Zeigt, was du bei Steam und CSFloat für CS ausgegeben hast und wie sich die Pre
 3. In Brave bei steamcommunity.com und store.steampowered.com angemeldet sein.
 4. Auf das SkinLedger-Symbol klicken, unter „Einstellungen“ den CSFloat-Key eintragen und „Aktualisieren“ wählen.
 
-Nach Änderungen am Code die Erweiterung unter `brave://extensions` neu laden. SkinLedger weist darauf hin, wenn das noch aussteht.
+Nach Änderungen am Code reicht es, die Seite neu zu laden. Nur wenn sich Berechtigungen im Manifest ändern, muss die Erweiterung unter `brave://extensions` neu geladen werden. SkinLedger weist darauf hin, wenn das noch aussteht.
 
 Der Zugriff auf `login.steampowered.com` ist nötig, weil Steam abgelaufene Anmeldungen über diese Adresse erneuert. Ohne ihn meldet Brave dann nur „Keine Verbindung“.
 
@@ -32,10 +32,20 @@ Der Zugriff auf `login.steampowered.com` ist nötig, weil Steam abgelaufene Anme
 | CSFloat | `GET csfloat.com/api/v1/me/trades` und `/me/transactions` mit API-Key |
 | Preisverläufe | `GET csfloat.com/api/v1/history/<Artikel>/graph`, ohne Key |
 | Inventar | `GET steamcommunity.com/inventory/<SteamID>/730/2`, frisch getauschte Artikel unter `/16` |
+| Inventarverlauf (nur im Datentest) | `GET steamcommunity.com/my/inventoryhistory/?app[]=730`, ältere Einträge mit `ajax=1` und `cursor[…]` |
 | Heutige Angebote | `GET csfloat.com/api/v1/listings/price-list`, niedrigstes Angebot je Artikel |
 | Wechselkurse | EZB-Referenzkurs USD/EUR von `data-api.ecb.europa.eu` |
 
 Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` antwortet seit dem Umbau des Steam-Markts mit 404 (Stand Dezember 2026, ohne Anmeldung geprüft).
+
+## Was wann geladen wird
+
+- Beim Öffnen oder Neuladen der Seite gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt.
+- „Aktualisieren“ lädt Käufe und Verkäufe nur so weit zurück, bis Bekanntes kommt (`knownFrom` in `util.js`). Passt etwas nicht zusammen, etwa die Gesamtzahl, wird die Quelle ganz geladen, außerdem alle 30 Tage. „Käufe und Verkäufe neu laden“ in den Einstellungen erzwingt das.
+- Jede Quelle wird gespeichert, sobald sie fertig ist. Wer die Seite währenddessen neu lädt, macht dort weiter.
+- Ein Preisverlauf wird erneuert, wenn sich das günstigste Angebot seit dem letzten Laden merklich bewegt hat (5 %, ohne Bestand 15 %), spätestens nach 7 Tagen (ohne Bestand 30), und beim Öffnen des Skins. Die Angebote selbst kommen bei jedem Aktualisieren.
+- Ändert eine neue Version den Aufbau der gespeicherten Daten, wird in `FORMATS` (`ledger.js`) nur die Zahl der betroffenen Quelle erhöht.
+- Bei jedem Aktualisieren hält SkinLedger fest, was im Inventar dazukam oder verschwand (`stock.js`).
 
 ## Was gezählt wird
 
@@ -56,7 +66,7 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - Dollarpreise werden mit dem EZB-Kurs des jeweiligen Tages umgerechnet. CSFloat-Verläufe reichen höchstens bis 2020 zurück.
 - Pro Artikel gibt es einen Preis. Float, Sticker und Doppler-Phasen zählen nicht extra. Die Verkaufsgebühr von CSFloat ist beim heutigen Wert nicht abgezogen.
 - Artikel in Lagereinheiten und solche, die gerade zum Verkauf stehen, liefert Steam nicht mit dem Inventar. Sie erscheinen als „Nicht mehr da“, ebenso geöffnete Kisten.
-- Preisverläufe werden nacheinander mit Pause geladen und höchstens einmal am Tag erneuert.
+- Preisverläufe werden nacheinander mit Pause geladen.
 
 ## Tests
 

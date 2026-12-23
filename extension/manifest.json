@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SkinLedger",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Zeigt deine CS-Ausgaben bei Steam und CSFloat. Liest nur, alle Daten bleiben lokal.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArVzl35El4d4KWlMZX8ym1Y6pgbeSdJwgRXsQ8xdUXdK30ntp/LR3Lx/JVWgNJcnG0lsljMEO3TdxwT4wj639rnZcA2Qf+WOctnGHr1IOgcYre3DjujGqHm71oJ9lXBX1XHltnWPd2gRqgbAZmbhFdywrOHxrLjBwRS5aod2I7ijkHdFfl3MumHtYpbwPdFnyvNS0lKiy9Wrd2pJ8tQmJnqIq4cBn3x1Ozg61Fpi+d2X7tIqk7oYMNnCq92uNdhu6Og0K0DlNe+afETsSKvPo3KHOAXg2S9CKos+ZySY+B8RafQSrjgUyZpe1rDRWhP7K9+7YohVVWV4yT3OxmTaOgwIDAQAB",
   "icons": { "128": "icon128.png" },

@@ -1,4 +1,4 @@
-import { SourceError, deepFind, request, sleep, toDate } from "./util.js";
+import { HEAD, SourceError, deepFind, fingerprint, knownFrom, request, sleep, toDate } from "./util.js";
 
 const ENDPOINT = "https://steamcommunity.com/market/actions";
 const PAGE_SIZE = 100;
@@ -34,12 +34,17 @@ async function query(name, args, { signal, fetchFn } = {}) {
   return body?.data ?? null;
 }
 
+/** Nur Felder, die gleich bleiben. Die Artikelbeschreibung ändert Steam auch nachträglich. */
+const printOf = (row) => fingerprint(JSON.stringify(row.listing?.listingid ? [row.listing.listingid, row.event_type, row.time_event, row.purchase] : row));
+
 /**
- * Lädt den kompletten Verlauf. Bricht die Übertragung mittendrin ab, kommen die
- * bisherigen Einträge samt `error` zurück, statt sie zu verwerfen.
+ * Lädt den Verlauf, neueste Einträge zuerst. Mit `known` (dem `mark` vom letzten Mal) endet das
+ * Laden, sobald Bekanntes erreicht ist. Dann ist `partial` gesetzt und `items` enthält nur Neues.
+ * Bricht die Übertragung mittendrin ab, kommen die bisherigen Einträge samt `error` zurück.
  */
-export async function loadMarketHistory({ signal, onProgress = () => {}, fetchFn, pauseMs = PAUSE_MS }) {
+export async function loadMarketHistory({ signal, onProgress = () => {}, fetchFn, pauseMs = PAUSE_MS, known }) {
   const items = [];
+  const prints = [];
   const seen = new Set();
   let total = null;
   let start = 0;
@@ -56,18 +61,24 @@ export async function loadMarketHistory({ signal, onProgress = () => {}, fetchFn
         if (seen.has(id)) continue;
         seen.add(id);
         items.push(row);
+        prints.push(printOf(row));
         added++;
       }
       start += rows.length;
       onProgress(items.length, total);
       if (!rows.length || !added || (total !== null && start >= total)) break;
+      const at = knownFrom(prints, known);
+      // Die Gesamtzahl muss aufgehen, sonst hat sich auch weiter hinten etwas geändert.
+      if (at >= 0 && total === known.total + at) {
+        return { items: items.slice(0, at), total, error: null, partial: true, mark: { head: [...prints.slice(0, at), ...known.head].slice(0, HEAD), total } };
+      }
       await sleep(pauseMs, signal);
     }
   } catch (error) {
     if (!items.length) throw error;
     return { items, total, error };
   }
-  return { items, total, error: null };
+  return { items, total, error: null, mark: { head: prints.slice(0, HEAD), total } };
 }
 
 const KINDS = { 3: "sale", 4: "purchase" };

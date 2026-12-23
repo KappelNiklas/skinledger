@@ -2,13 +2,17 @@ import { SourceError, countBy, dateRange, describeShape } from "./lib/util.js";
 import { loadMarketHistory, normalizeMarketItem } from "./lib/steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "./lib/steam-store.js";
 import { loadTrades, loadTransactions, normalizeTrade } from "./lib/csfloat.js";
+import { loadInventoryHistory } from "./lib/steam-history.js";
+import { historyReport, historyShape } from "./lib/history-report.js";
+import { loadInventory } from "./lib/inventory.js";
+import { manifestOnDisk } from "./lib/install.js";
 
 const $ = (id) => document.getElementById(id);
 const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
 const num = (n) => n.toLocaleString("de-DE");
 const day = (d) => (d ? dateFmt.format(d) : "unbekannt");
 const usd = (cents) => (cents / 100).toLocaleString("de-DE", { style: "currency", currency: "USD" });
-const KIND = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung", unknown: "unklar" };
+const KIND = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung", unknown: "unklar", in: "Zugang", out: "Abgang" };
 const STATUS = { done: "", open: " (offen)", dead: " (storniert)" };
 
 let controller = null;
@@ -31,7 +35,7 @@ function createCard(title, sub) {
     setProgress(count, total) {
       this.setStatus("busy", total === null ? `Lädt … ${num(count)} Einträge` : `Lädt … ${num(count)} von ${num(total)} Einträgen`);
     },
-    show(facts, entries, amount) {
+    show(facts, entries, amount, amountTitle = "Betrag") {
       const list = el("dl");
       for (const [name, value] of facts) list.append(el("dt", { textContent: name }), el("dd", { textContent: value }));
       body.append(list);
@@ -43,7 +47,7 @@ function createCard(title, sub) {
           el("td", { textContent: e.name }),
           el("td", { textContent: KIND[e.kind] + (STATUS[e.status] ?? "") }),
           el("td", { textContent: amount(e) })));
-      const head = ["Datum", "Artikel", "Art", "Betrag"].map((t) => el("th", { textContent: t }));
+      const head = ["Datum", "Artikel", "Art", amountTitle].map((t) => el("th", { textContent: t }));
       body.append(
         el("details", { open: true },
           el("summary", { textContent: `Neueste ${latest.length} Einträge zum Vergleichen` }),
@@ -69,6 +73,33 @@ function finish(card, results) {
 }
 
 const summary = (r) => ({ loaded: r.items.length, total: r.total, error: r.error ? messageOf(r.error) : null });
+
+async function runHistory(card, signal) {
+  const shape = historyShape();
+  const result = await loadInventoryHistory({
+    signal, onProgress: (n) => card.setProgress(n, null), onPage: shape.add,
+    onWait: () => card.setStatus("busy", "Steam bremst gerade kurz. Es geht gleich von allein weiter …"),
+  });
+  // Das heutige Inventar ist nur eine Gegenprobe: Rückwärts gerechnet muss am Anfang nichts übrig bleiben.
+  const inventory = await loadInventory({ signal, fallbackId: (await chrome.storage.local.get("ledger")).ledger?.csfloat?.steamId }).catch((error) => {
+    if (error.name === "AbortError") return null;
+    return { items: null, error: messageOf(error) };
+  });
+  const stock = inventory?.items && Object.fromEntries(inventory.items.map((i) => [i.name, i.count]));
+  const { ledger } = await chrome.storage.local.get("ledger");
+  const report = historyReport(result.items, { stock, protectedMissing: inventory?.protectedMissing, ledger });
+  finish(card, [result]);
+  const changes = result.items.flatMap((e) => e.items.map((i) => ({ date: e.time && new Date(e.time), name: i.name ?? "(ohne Namen)", kind: i.change > 0 ? "in" : i.change < 0 ? "out" : "unknown", change: i.change })));
+  const total = (kind) => changes.filter((c) => c.kind === kind).reduce((n, c) => n + Math.abs(c.change), 0);
+  const missing = report.rewind && Object.values(report.rewind.missing).reduce((a, b) => a + b, 0);
+  card.show([
+    ["Ereignisse", num(result.items.length)],
+    ["Zugänge / Abgänge", `${num(total("in"))} / ${num(total("out"))} Artikel`],
+    ["Ältestes Ereignis", day(dateRange(changes).oldest)],
+    ["Gegenprobe mit dem Inventar", missing === null ? "nicht möglich" : missing ? `${num(missing)} Artikel ohne Herkunft` : "geht auf"],
+  ], changes, (c) => num(Math.abs(c.change)), "Anzahl");
+  return { ...summary(result), ...report, inventoryError: inventory?.error ?? null, shape: shape.report() };
+}
 
 async function runMarket(card, signal) {
   const result = await loadMarketHistory({ signal, onProgress: (n, t) => card.setProgress(n, t) });
@@ -136,9 +167,13 @@ async function runFloat(card, signal, key) {
 
 async function run(event) {
   event.preventDefault();
+  const wanted = new Set([...document.querySelectorAll("input[name=source]:checked")].map((input) => input.value));
+  if (!wanted.size) return;
   const key = $("key").value.trim();
-  if (key) await chrome.storage.local.set({ csfloatKey: key });
-  else await chrome.storage.local.remove("csfloatKey");
+  if (wanted.has("csfloat")) {
+    if (key) await chrome.storage.local.set({ csfloatKey: key });
+    else await chrome.storage.local.remove("csfloatKey");
+  }
 
   controller = new AbortController();
   const { signal } = controller;
@@ -148,12 +183,13 @@ async function run(event) {
   $("results").replaceChildren();
 
   const jobs = [
-    ["steamMarkt", createCard("Steam-Markt", "Skins, Cases und andere Artikel vom Community-Markt"), runMarket],
-    ["steamShop", createCard("Steam-Kaufverlauf", "Keys, Pässe und Prime"), runStore],
-  ];
-  if (key) jobs.push(["csfloat", createCard("CSFloat", "Käufe und Verkäufe, Beträge in US-Dollar"), (card, s) => runFloat(card, s, key)]);
+    ["inventarVerlauf", "Steam-Inventarverlauf", "Was wann in dein Inventar kam und wieder ging", runHistory],
+    ["steamMarkt", "Steam-Markt", "Skins, Cases und andere Artikel vom Community-Markt", runMarket],
+    ["steamShop", "Steam-Kaufverlauf", "Keys, Pässe und Prime", runStore],
+    ["csfloat", "CSFloat", "Käufe und Verkäufe, Beträge in US-Dollar", (card, s) => runFloat(card, s, key)],
+  ].filter(([id]) => wanted.has(id)).map(([id, title, sub, job]) => [id, createCard(title, sub), job]);
 
-  const report = { version: chrome.runtime.getManifest().version };
+  const report = { version: (await manifestOnDisk()).version };
   await Promise.all(jobs.map(async ([name, card, job]) => {
     card.setStatus("busy", "Lädt …");
     try {
@@ -170,6 +206,8 @@ async function run(event) {
   $("stop").hidden = true;
 }
 
+const toggleKey = () => ($("key-box").hidden = !document.querySelector("input[value=csfloat]").checked);
+$("sources").addEventListener("change", toggleKey);
 $("setup").addEventListener("submit", run);
 $("stop").addEventListener("click", () => controller?.abort());
 $("forget").addEventListener("click", async () => {
@@ -182,4 +220,5 @@ $("copy").addEventListener("click", async () => {
   setTimeout(() => ($("copy").textContent = "Diagnose kopieren"), 2000);
 });
 
+toggleKey();
 $("key").value = (await chrome.storage.local.get("csfloatKey")).csfloatKey ?? "";
