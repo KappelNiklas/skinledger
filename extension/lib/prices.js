@@ -1,12 +1,16 @@
 import { SourceError } from "./util.js";
-import { CS_APPID, query } from "./steam-market.js";
+import { loadSalesHistory } from "./csfloat.js";
+import { rateOn } from "./rates.js";
 
 const DAY = 864e5;
 const HOUR = 36e5;
 /** Ab diesem Alter reicht ein Wert pro Woche, das spart Speicherplatz. */
 const DAILY_DAYS = 400;
-const SPARSE_DAYS = 21;
-const EUR = 3;
+/** So viele Verkaufstage fließen in jeden Punkt ein. */
+const WINDOW = 7;
+const WIDE_WINDOW = 21;
+/** Liegt der letzte Verkauf länger zurück, sagt das heutige Angebot mehr aus. */
+const OLD_DAYS = 45;
 
 export const today = (now = Date.now()) => Math.floor(now / DAY);
 export const dayToDate = (day) => new Date(day * DAY);
@@ -17,36 +21,66 @@ export function median(values) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** Steam-Punkte (Sekunden, Euro) -> { d: Tage, c: Cent }, neuere täglich, ältere wöchentlich. */
-export function compact(points, now = Date.now()) {
+/** CSFloat-Tage -> { d: Tage, c: US-Cent }, neuere täglich, ältere wöchentlich. */
+export function compact(rows, now = Date.now()) {
   const limit = today(now) - DAILY_DAYS;
   const buckets = new Map();
-  for (const { time, price_median: price } of points) {
-    if (!(price > 0)) continue;
-    const day = Math.floor((time * 1000) / DAY);
+  for (const { day: date, avg_price: price } of rows) {
+    const day = today(Date.parse(date));
+    if (!(price > 0) || !Number.isFinite(day)) continue;
     const key = day < limit ? Math.floor(day / 7) * 7 : day;
     if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(price * 100);
+    buckets.get(key).push(price);
   }
   const days = [...buckets.keys()].sort((a, b) => a - b);
   return { d: days, c: days.map((day) => Math.round(median(buckets.get(day)) * 10) / 10) };
 }
 
-/**
- * Einzelne Ausreißer glätten: Median aus drei Nachbarn. Wird ein Artikel nur alle paar
- * Wochen verkauft, zählen fünf, sonst prägt ein Fantasiepreis den Verlauf über Monate.
- */
-export function smooth({ d, c }) {
-  const around = (i, size) => {
-    const from = Math.max(0, Math.min(i - (size >> 1), c.length - size));
-    return [from, from + size];
+/** Median aus den benachbarten Verkaufstagen, damit einzelne Fantasiepreise nicht durchschlagen. */
+export function smooth(values, window = WINDOW) {
+  const size = Math.min(window, values.length);
+  return values.map((_, i) => {
+    const from = Math.max(0, Math.min(i - (size >> 1), values.length - size));
+    return median(values.slice(from, from + size));
+  });
+}
+
+/** Euro-Cent zum Kurs des Tages; außerhalb der bekannten Kurse gilt der nächstliegende. */
+export function converter(rates) {
+  const days = Object.keys(rates).sort();
+  if (!days.length) return null;
+  return (usd, day) => {
+    const date = dayToDate(day);
+    const rate = rateOn(date, rates) ?? rates[date.toISOString().slice(0, 10) < days[0] ? days[0] : days.at(-1)];
+    return usd / rate;
   };
-  if (c.length < 3) return { d, c };
-  return { d, c: c.map((_, i) => {
-    let [from, to] = around(i, 3);
-    if (c.length >= 5 && d[to - 1] - d[from] > SPARSE_DAYS) [from, to] = around(i, 5);
-    return median(c.slice(from, to));
-  }) };
+}
+
+/**
+ * Preisverlauf in Euro-Cent bis heute: { d, c, scaled }, oder null ohne jeden Preis.
+ *
+ * CSFloat liefert Tagesdurchschnitte. Heute gilt der übliche Verkaufspreis, höchstens aber
+ * das günstigste Angebot: teurer lässt sich ein gewöhnliches Stück nicht verkaufen. Skins,
+ * die oft mit teuren Stickern verkauft werden, haben stark schwankende und viel zu hohe
+ * Durchschnitte. Ihr Verlauf wird auf das günstigste Angebot umgerechnet (`scaled`).
+ */
+export function buildSeries(raw, offerUsd, toEur, now = today()) {
+  if (!toEur) return null;
+  const offer = offerUsd > 0 ? offerUsd : null;
+  if (!raw?.d.length) return offer ? { d: [now], c: [toEur(offer, now)], scaled: false } : null;
+  let usd = smooth(raw.c);
+  let last = usd.at(-1);
+  const recent = raw.c.slice(-14);
+  const scaled = Boolean(offer) && offer < last * 0.75 && Math.max(...recent) > Math.min(...recent) * 1.8;
+  if (scaled) {
+    usd = smooth(raw.c, WIDE_WINDOW);
+    last = usd.at(-1);
+  }
+  const factor = scaled ? offer / last : 1;
+  const old = now - raw.d.at(-1) > OLD_DAYS;
+  const current = !offer ? last : old ? offer : Math.min(offer, last);
+  const d = raw.d.filter((day) => day < now);
+  return { d: [...d, now], c: [...d.map((day, i) => toEur(usd[i] * factor, day)), toEur(current, now)], scaled };
 }
 
 /** Preis an einem Tag, zwischen zwei bekannten Preisen anteilig, außerhalb der nächste bekannte. */
@@ -65,13 +99,12 @@ export function priceAt(series, day) {
   return c[lo] + ((c[lo + 1] - c[lo]) * (day - d[lo])) / (d[lo + 1] - d[lo]);
 }
 
-/** Preisverlauf eines Artikels; `d` ist leer, wenn Steam keinen kennt. */
+/** Verkaufsverlauf eines Artikels in US-Cent; `d` ist leer, wenn CSFloat keinen kennt. */
 export async function loadPrice(name, options = {}) {
-  const data = await query("QueryPriceHistory", [CS_APPID, name], options);
+  const rows = await loadSalesHistory(name, options);
+  if (!Array.isArray(rows)) throw new SourceError("CSFloat liefert den Preisverlauf in einem unerwarteten Format.");
   const at = options.now ?? Date.now();
-  if (!data?.prices?.length) return { at, d: [], c: [] };
-  if (data.ecurrency !== EUR) throw new SourceError("Steam liefert die Preisverläufe nicht in Euro.");
-  return { at, ...compact(data.prices, at) };
+  return { at, ...compact(rows, at) };
 }
 
 /** Preise ändern sich täglich. Artikel ohne Verlauf bekommen selten doch noch einen. */

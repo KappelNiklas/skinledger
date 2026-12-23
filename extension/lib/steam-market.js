@@ -7,7 +7,7 @@ export const CS_APPID = 730;
 
 // Der Steam-Markt trennt Lesen (GET, "queryAction") und Ändern (POST).
 // SkinLedger benutzt ausschließlich die Lese-Variante.
-export async function query(name, args, { signal, fetchFn } = {}) {
+async function query(name, args, { signal, fetchFn } = {}) {
   const url = new URL(ENDPOINT);
   url.searchParams.set("q", name);
   url.searchParams.set("qp", JSON.stringify(args));
@@ -29,7 +29,6 @@ export async function query(name, args, { signal, fetchFn } = {}) {
   } catch {
     throw new SourceError("Steam-Markt hat keine lesbaren Daten geliefert.");
   }
-  // Nicht jede Abfrage meldet einen Code, etwa die Preisverläufe.
   const code = body?.data?.eResult;
   if (code !== undefined && code !== 1) throw new SourceError(`Steam-Markt meldet Code ${code}.`);
   return body?.data ?? null;
@@ -75,6 +74,12 @@ const KINDS = { 3: "sale", 4: "purchase" };
 // Steam nummeriert Währungen in Marktdaten als 2000 + Währungscode.
 const CURRENCIES = { 2001: "USD", 2003: "EUR" };
 
+/** Farbe der Seltenheit aus Steams Artikelbeschreibung, etwa "eb4b4b". */
+export function rarityColor(description) {
+  const color = description?.tags?.find?.((t) => t.category === "Rarity")?.color;
+  return /^[0-9a-f]{6}$/i.test(color) ? color : null;
+}
+
 /** Was sich nicht sicher erkennen lässt, bleibt null oder "unknown" und wird so angezeigt. */
 export function normalizeMarketItem(raw) {
   const appid = Number(raw.description?.appid ?? raw.asset?.appid ?? deepFind(raw, ["appid"]));
@@ -89,6 +94,7 @@ export function normalizeMarketItem(raw) {
   return {
     isCs: appid === CS_APPID,
     icon: raw.description?.icon_url ?? null,
+    color: rarityColor(raw.description),
     name: raw.description?.market_hash_name ?? deepFind(raw, ["market_hash_name", "market_name", "name"]) ?? "(ohne Namen)",
     date: toDate(deepFind(raw, ["time_event", "time_sold", "rtSold", "time_created"])),
     kind,

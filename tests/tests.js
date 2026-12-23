@@ -1,10 +1,11 @@
 // Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe README.
-import { deepFind, describeShape, parseMoney, parseSteamDate, toDate } from "../extension/lib/util.js";
+import { deepFind, describeShape, parseMoney, parseSteamDate, request, toDate } from "../extension/lib/util.js";
+import { splitName } from "../extension/lib/ui.js";
 import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "../extension/lib/steam-store.js";
 import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, unknownTypes } from "../extension/lib/csfloat.js";
-import { compact, isStale, loadPrice, priceAt, smooth } from "../extension/lib/prices.js";
-import { buildSkins, changeOf, inventorySeries, paidFor, sampleDays } from "../extension/lib/portfolio.js";
+import { buildSeries, compact, converter, isStale, loadPrice, priceAt, smooth } from "../extension/lib/prices.js";
+import { buildSkins, changeOf, gainOf, inventorySeries, sampleDays, totals } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
 import { analyze, syncInventory, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
 
@@ -215,78 +216,130 @@ await test("Kaufverlauf trennt Spiel und Artikel in der Anzeige", async () => {
   eq([e.name, e.currency, e.isCs], ["Counter-Strike 2 · Key", "EUR", true]);
 });
 const DAY = 864e5;
-const at = (day) => ({ time: (day * DAY) / 1000, price_median: 0, purchases: 1 });
-await test("Preisverlauf: neu täglich, alt wöchentlich, Ausreißer geglättet", () => {
+const sale = (day, avg_price, count = 1) => ({ day: new Date(day * DAY).toISOString(), avg_price, count });
+await test("Preisverlauf: neu täglich, alt wöchentlich, Unsinn raus", () => {
   const now = 20000 * DAY;
-  const daily = compact([{ ...at(19999), price_median: 1 }, { ...at(19999), price_median: 3 }, { ...at(19999), price_median: 2 }, { ...at(20000), price_median: 5 }], now);
-  eq(daily, { d: [19999, 20000], c: [200, 500] });
-  const old = compact(Array.from({ length: 70 }, (_, i) => ({ ...at(7 * 1000 + i), price_median: 1 })), now);
-  eq(old.d.length, 10);
-  eq(smooth({ d: [1, 2, 3, 4, 5], c: [10, 10, 900, 10, 12] }).c, [10, 10, 10, 12, 12]);
-  eq(smooth({ d: [1, 2], c: [10, 20] }).c, [10, 20]);
-  eq(smooth({ d: [0, 30, 60, 90, 120, 150, 180], c: [100, 100, 40, 99, 1, 100, 100] }).c, [99, 99, 99, 99, 99, 99, 99]);
+  eq(compact([sale(20000, 500), sale(19999, 200), sale(19998, 0), { day: "quatsch", avg_price: 1 }], now), { d: [19999, 20000], c: [200, 500] });
+  eq(compact(Array.from({ length: 70 }, (_, i) => sale(7000 + i, 100)), now).d.length, 10);
+});
+await test("Ausreißer prägen den Verlauf nicht", () => {
+  eq(smooth([10, 10, 900, 10, 12, 11, 10, 10, 1, 10]).every((v) => v >= 10 && v <= 11), true);
+  eq([smooth([10, 20]), smooth([7]), smooth([])], [[15, 15], [7], []]);
+});
+await test("Heutiger Preis: üblicher Verkaufspreis, höchstens das günstigste Angebot", () => {
+  const usd = (v) => v;
+  const raw = (c, from = 91) => ({ d: c.map((_, i) => from + i), c });
+  const steady = raw([100, 102, 98, 100, 101, 99, 100, 100, 100, 100]);
+  eq(buildSeries(steady, 95, usd, 100).c.at(-1), 95);
+  eq(buildSeries(steady, 300, usd, 100).c.at(-1), 100);
+  eq(buildSeries(steady, undefined, usd, 100).c.at(-1), 100);
+  // Letzter Verkauf lange her: das Angebot zählt. Ein Kurssturz verändert die Vergangenheit nicht.
+  eq(buildSeries(steady, 300, usd, 200).c.at(-1), 300);
+  const crash = buildSeries(steady, 50, usd, 100);
+  eq([crash.c[0], crash.c.at(-1), crash.scaled], [100, 50, false]);
+  // Oft mit teuren Stickern verkauft: stark schwankend und weit über dem Angebot.
+  const crafts = buildSeries(raw([50, 110, 40, 60, 100, 50, 55, 60, 50, 60]), 20, usd, 100);
+  eq([crafts.scaled, crafts.c.at(-1), crafts.c[0] < 30], [true, 20, true]);
+  eq(buildSeries(undefined, 20, usd, 100), { d: [100], c: [20], scaled: false });
+  eq([buildSeries({ d: [], c: [] }, undefined, usd, 100), buildSeries(steady, 95, null, 100)], [null, null]);
+});
+await test("Dollar werden zum Kurs des Tages umgerechnet, sonst zum nächstliegenden", () => {
+  const day = (iso) => Date.parse(iso) / DAY;
+  const toEur = converter({ "2024-01-02": 2, "2024-06-03": 4 });
+  eq([toEur(100, day("2024-01-03")), toEur(100, day("2024-06-03")), toEur(100, day("2019-01-01")), toEur(100, day("2025-01-01"))], [50, 25, 50, 25]);
+  eq(converter({}), null);
 });
 await test("Preis an einem Tag", () => {
   const s = { d: [10, 20, 30], c: [1, 2, 3] };
   eq([5, 10, 19, 20, 99].map((d) => priceAt(s, d)), [1, 1, 1.9, 2, 3]);
   eq([priceAt(undefined, 1), priceAt({ d: [], c: [] }, 1)], [null, null]);
 });
-await test("Preisabruf: kein Verlauf, fremde Währung", async () => {
-  const load = (data) => loadPrice("X", { fetchFn: async () => json({ data }), now: 20000 * DAY });
-  eq(await load(null), { at: 20000 * DAY, d: [], c: [] });
-  eq((await load({ ecurrency: 3, prices: [{ ...at(19990), price_median: 1.5 }] })).c, [150]);
-  eq(/nicht in Euro/.test((await load({ ecurrency: 1, prices: [at(1)] }).catch((e) => e)).message), true);
+await test("Preisabruf bei CSFloat ohne Key", async () => {
+  const load = (res) => loadPrice("★ M9 | X", { now: 20000 * DAY, fetchFn: async (url, init) => {
+    eq([url.endsWith("/history/%E2%98%85%20M9%20%7C%20X/graph"), init.credentials, init.headers], [true, "omit", undefined]);
+    return res;
+  } });
+  eq(await load(json([])), { at: 20000 * DAY, d: [], c: [] });
+  eq((await load(json([sale(19990, 150)]))).c, [150]);
+  eq(/bremst/.test((await load(json({}, 429)).catch((e) => e)).message), true);
   eq([isStale(undefined), isStale({ at: 0, d: [1] }, 19 * 36e5), isStale({ at: 0, d: [1] }, 21 * 36e5), isStale({ at: 0, d: [] }, 21 * 36e5)], [true, false, true, false]);
+});
+await test("Verbindungsfehler nennen den Grund", async () => {
+  const failing = (second) => async (url, init) => {
+    if (init.redirect !== "manual") throw new TypeError("Failed to fetch");
+    if (!second) throw new TypeError("Failed to fetch");
+    return second;
+  };
+  const message = async (second) => (await request("https://steamcommunity.com/x", {}, failing(second)).catch((e) => e)).message;
+  eq(/Keine Verbindung zu steamcommunity\.com/.test(await message(null)), true);
+  eq(/Anmeldung bei steamcommunity\.com ist abgelaufen/.test(await message({ type: "opaqueredirect" })), true);
+  eq((await request("https://a.b/", {}, failing(new Response("ok")))).status, 200);
 });
 
 const invPage = (assets, more) => ({ success: 1, assets: assets.map(([assetid, classid]) => ({ assetid, classid, instanceid: "0", amount: "1" })), ...(more ? { more_items: 1, last_assetid: more } : {}),
-  descriptions: [{ classid: "a", instanceid: "0", market_hash_name: "Case", icon_url: "i", marketable: 1 }, { classid: "m", instanceid: "0", market_hash_name: "Medaille", icon_url: "i", marketable: 0 }] });
+  descriptions: [{ classid: "a", instanceid: "0", market_hash_name: "Case", icon_url: "i", marketable: 1, tags: [{ category: "Rarity", color: "eb4b4b" }] }, { classid: "m", instanceid: "0", market_hash_name: "Medaille", icon_url: "i", marketable: 0 }] });
 const withUrl = (res, url) => Object.defineProperty(res, "url", { value: url });
-const steam = (over = {}) => async (url) => {
+const steam = (over = {}) => async (url, init) => {
   const u = new URL(url);
-  if (u.pathname === "/my/") return withUrl(new Response("<x/>"), over.login ? "https://steamcommunity.com/login/home/" : "https://steamcommunity.com/profiles/76561190000000001/?xml=1");
+  if (u.pathname === "/my/") {
+    if (over.redirected) throw new TypeError("Failed to fetch");
+    return withUrl(new Response("<x/>"), over.login ? "https://steamcommunity.com/login/home/" : "https://steamcommunity.com/profiles/76561190000000001/?xml=1");
+  }
   if (u.host === "csfloat.com") return json([{ market_hash_name: "Case", min_price: 50 }, { market_hash_name: "Alt", min_price: 9 }, { market_hash_name: "Egal", min_price: 1 }]);
+  if (over.redirected && init.credentials === "include") throw new TypeError("Failed to fetch");
   if (u.pathname.endsWith("/16")) return over.noProtected ? json(null, 403) : json(invPage([["9", "a"]]));
   return u.searchParams.get("start_assetid") ? json(invPage([["3", "a"], ["4", "m"]])) : json(invPage([["1", "a"], ["2", "a"]], "2"));
 };
 await test("Inventar: alle Seiten, geschützte Artikel, Medaillen raus", async () => {
   const inv = await syncInventory(null, ["Alt"], { fetchFn: steam(), pauseMs: 0 }, 7);
-  eq(inv, { items: [{ name: "Case", icon: "i", count: 4 }], floatPrices: { Alt: 9, Case: 50 }, error: null, protectedMissing: false, syncedAt: 7 });
+  eq(inv, { items: [{ name: "Case", icon: "i", color: "eb4b4b", count: 4 }], floatPrices: { Alt: 9, Case: 50 }, error: null, protectedMissing: false, syncedAt: 7 });
   eq((await syncInventory(null, [], { fetchFn: steam({ noProtected: true }), pauseMs: 0 })).protectedMissing, true);
 });
 await test("Inventar: ohne Anmeldung hilft die SteamID von CSFloat, sonst bleibt der alte Stand", async () => {
   eq((await syncInventory(null, [], { fetchFn: steam({ login: true }), pauseMs: 0, fallbackId: "1" })).items.length, 1);
+  const redirected = await syncInventory(null, [], { fetchFn: steam({ redirected: true }), pauseMs: 0, fallbackId: "1" });
+  eq([redirected.items[0].count, redirected.error], [4, null]);
   const kept = await syncInventory({ items: [{ name: "Case", count: 2 }], syncedAt: 3 }, [], { fetchFn: steam({ login: true }), pauseMs: 0 });
   eq([kept.items[0].count, kept.syncedAt, /Nicht bei Steam angemeldet/.test(kept.error)], [2, 3, true]);
 });
 
 const trade = (day, kind, eur, name = "X", source = "market") => ({ name, kind, eur, source, time: day * DAY, date: new Date(day * DAY) });
-await test("Skins: Käufe, Verkäufe und Bestand zuordnen", () => {
+const lotsOf = (skin) => skin.lots.map((l) => [l.status, l.count, l.paid, l.soldFor]);
+await test("Skins: Bestand, Verkauftes und Verschwundenes sind getrennte Posten", () => {
   const skins = buildSkins([
     trade(1, "purchase", 100), trade(2, "purchase", 200), trade(3, "purchase", 300), trade(4, "sale", 150),
     trade(1, "purchase", 5, "Geöffnet"), trade(1, "purchase", 5, "Weg"), trade(2, "sale", 9, "Weg"),
     trade(1, "sale", 9, "Drop"), trade(1, "purchase", 235, "Key", "shop"),
-  ], [{ name: "X", icon: "i", count: 1 }, { name: "Geschenk", icon: "g", count: 2 }], { Weg: "w" });
+    trade(1, "sale", 9, "Früh"), trade(2, "purchase", 5, "Früh"),
+  ], [{ name: "X", icon: "i", count: 1 }, { name: "Geschenk", icon: "g", count: 2 }], { Weg: "w" }, { Weg: "ffffff" });
   const by = Object.fromEntries(skins.map((s) => [s.name, s]));
-  eq(Object.keys(by).sort(), ["Geschenk", "Geöffnet", "Weg", "X"]);
-  eq([by.X.status, by.X.held.map((b) => b.eur), by.X.sold, by.X.gone], ["owned", [300], 1, 1]);
-  eq([by["Geöffnet"].status, by.Weg.status, by.Weg.icon, by.Geschenk.held.length], ["gone", "sold", "w", 0]);
-  eq(buildSkins([trade(1, "purchase", 5)], null, {})[0].status, "unknown");
+  eq(Object.keys(by).sort(), ["Früh", "Geschenk", "Geöffnet", "Weg", "X"]);
+  eq(lotsOf(by.X), [["owned", 1, 300, null], ["sold", 1, 100, 150], ["gone", 1, 200, null]]);
+  eq([lotsOf(by.Geschenk), lotsOf(by.Weg), by.Weg.icon, by.Weg.color], [[["owned", 2, null, null]], [["sold", 1, 5, 9]], "w", "ffffff"]);
+  eq(lotsOf(by["Früh"]), [["sold", 1, null, 9], ["gone", 1, 5, null]]);
+  eq(buildSkins([trade(1, "purchase", 5)], null)[0].lots[0].status, "unknown");
 });
-await test("Preisänderung vergleicht Steam mit Steam, nicht mit dem bezahlten Preis", () => {
-  const [skin] = buildSkins([trade(10, "purchase", 70, "X", "csfloat"), trade(20, "purchase", 80, "X", "csfloat")], [{ name: "X", count: 2 }], {});
-  const series = { d: [10, 20, 30], c: [100, 200, 300] };
-  eq(changeOf(skin, series, null, 30), { from: 10, before: 150, current: 300, diff: 150, ratio: 1 });
-  eq(changeOf(skin, series, 10, 30).diff, 100);
-  eq(paidFor(skin), 75);
-  eq(changeOf({ ...skin, held: [] }, series, null, 30), null);
-  eq(changeOf(skin, undefined, 10, 30), null);
+await test("Gewinn: Verkauftes zählt mit dem Erlös, Bestand mit dem heutigen Preis", () => {
+  const [skin] = buildSkins([trade(1, "purchase", 100), trade(2, "purchase", 200), trade(3, "sale", 150)], [{ name: "X", count: 3 }]);
+  const [owned, sold] = skin.lots;
+  eq([gainOf(owned, 260), gainOf(sold, 260), gainOf(owned, null)], [{ diff: 60, ratio: 260 / 200 - 1 }, { diff: 50, ratio: 0.5 }, null]);
+  eq([gainOf({ status: "gone", paid: 1 }, 5), gainOf({ status: "owned", paid: null }, 5)], [null, null]);
+  // Drei im Bestand, aber nur ein Kauf bekannt: Nur der zählt.
+  eq(totals([skin], { X: { d: [5], c: [260] } }, 5), { realized: 50, realizedCost: 100, sold: 1, open: 60, openCost: 200, held: 1 });
 });
-await test("Inventarwert im Verlauf", () => {
-  const prices = { A: { d: [1, 5], c: [10, 20] }, B: { d: [3], c: [100] }, C: { d: [], c: [] } };
+await test("Preisänderung und Inventarwert im Verlauf", () => {
+  eq(changeOf({ d: [10, 20, 30], c: [100, 200, 300] }, 10, 30), { before: 200, current: 300, diff: 100, ratio: 0.5 });
+  eq(changeOf(undefined, 10, 30), null);
+  const prices = { A: { d: [1, 5], c: [10, 20] }, B: { d: [3], c: [100] } };
   eq(inventorySeries([{ name: "A", count: 2 }, { name: "B", count: 1 }, { name: "C", count: 9 }], prices, [1, 5]), [{ day: 1, value: 120 }, { day: 5, value: 140 }]);
   const days = sampleDays(0, 1000, 100);
   eq([days.at(-1), days.length <= 101, sampleDays(5, 7)], [1000, true, [5, 6, 7]]);
+});
+await test("Artikelnamen in Waffe, Name und Zustand zerlegen", () => {
+  eq(splitName("AK-47 | Redline (Field-Tested)"), { kind: "AK-47", title: "Redline", detail: "Field-Tested" });
+  eq(splitName("Sticker | Natus Vincere (Holo) | Austin 2025"), { kind: "Sticker", title: "Natus Vincere (Holo)", detail: "Austin 2025" });
+  eq(splitName("★ Karambit"), { kind: "Artikel", title: "★ Karambit", detail: "" });
+  eq(splitName("Glove Case").kind, "Kiste");
 });
 
 lines.push(failed ? `${failed} FEHLGESCHLAGEN` : `ALLE ${lines.length} BESTANDEN`);

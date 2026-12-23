@@ -1,14 +1,28 @@
 /** Fehler mit einer Meldung, die direkt im Dashboard stehen darf. */
 export class SourceError extends Error {}
 
-/** fetch, bei dem nur echte Netzwerkfehler als "Keine Verbindung" gemeldet werden. */
-export async function request(url, init, fetchFn = fetch) {
+/**
+ * fetch mit Meldungen, die den Grund nennen. Der Browser unterscheidet nicht zwischen
+ * „kein Netz“ und „Umleitung auf eine nicht erlaubte Seite“. Letzteres macht Steam, wenn die
+ * Anmeldung abgelaufen ist, deshalb prüft ein zweiter Versuch, ob eine Umleitung dahintersteckt.
+ */
+export async function request(url, init = {}, fetchFn = fetch) {
+  const host = new URL(url).hostname;
   try {
     return await fetchFn(url, init);
   } catch (error) {
     if (error.name === "AbortError") throw error;
-    throw new SourceError("Keine Verbindung. Prüfe dein Internet und ob Brave Shields die Seite blockiert.");
   }
+  let retry;
+  try {
+    if (init.method && init.method !== "GET") throw new TypeError();
+    retry = await fetchFn(url, { ...init, redirect: "manual" });
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw new SourceError(`Keine Verbindung zu ${host}. Prüfe dein Internet und ob ein Werbeblocker oder VPN die Seite blockiert.`);
+  }
+  if (retry.type !== "opaqueredirect") return retry;
+  throw new SourceError(`Deine Anmeldung bei ${host} ist abgelaufen. Öffne die Seite einmal in einem neuen Tab, melde dich falls nötig an und klicke dann auf „Aktualisieren“.`);
 }
 
 export function sleep(ms, signal) {

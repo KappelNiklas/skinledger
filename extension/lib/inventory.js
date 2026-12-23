@@ -1,4 +1,5 @@
 import { SourceError, request, sleep } from "./util.js";
+import { rarityColor } from "./steam-market.js";
 
 const HOST = "https://steamcommunity.com";
 const PAGE_SIZE = 1000;
@@ -20,7 +21,14 @@ function check(res) {
 
 /** SteamID des angemeldeten Kontos; null ohne Anmeldung. */
 export async function findSteamId({ signal, fetchFn } = {}) {
-  const res = await request(`${HOST}/my/?xml=1`, { credentials: "include", signal }, fetchFn);
+  let res;
+  try {
+    res = await request(`${HOST}/my/?xml=1`, { credentials: "include", signal }, fetchFn);
+  } catch (error) {
+    // Ist die Anmeldung abgelaufen, leitet Steam auf eine Seite um, die SkinLedger nicht lesen darf.
+    if (error.name === "AbortError") throw error;
+    return null;
+  }
   if (res.status === 429) check(res);
   if (!res.ok || /\/login/.test(res.url)) return null;
   return res.url?.match(/\/profiles\/(\d{17})/)?.[1] ?? (await res.text()).match(/<steamID64>(\d{17})</)?.[1] ?? null;
@@ -31,7 +39,14 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
   let start = "";
   for (let page = 0; page < MAX_PAGES; page++) {
     const url = `${HOST}/inventory/${steamId}/730/${context}?l=english&count=${PAGE_SIZE}${start && `&start_assetid=${start}`}`;
-    const res = await request(url, { credentials: "include", signal }, fetchFn);
+    let res;
+    try {
+      res = await request(url, { credentials: "include", signal }, fetchFn);
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+      // Ein öffentliches Inventar geht auch, wenn die Anmeldung gerade abgelaufen ist.
+      res = await request(url, { credentials: "omit", signal }, fetchFn);
+    }
     check(res);
     const body = await res.json().catch(() => null);
     if (!body?.success) throw new SourceError("Steam hat das Inventar nicht lesbar geliefert.");
@@ -43,6 +58,7 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
         id: asset.assetid,
         name: d.market_hash_name,
         icon: d.icon_url,
+        color: rarityColor(d),
         count: Number(asset.amount) || 1,
         sellable: d.marketable === 1 || context === PROTECTED,
       });
@@ -55,14 +71,14 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
   throw new SourceError("Das Steam-Inventar ließ sich nicht vollständig laden.");
 }
 
-/** Gleiche Artikel zusammengefasst: [{ name, icon, count, sellable }]. */
+/** Gleiche Artikel zusammengefasst: [{ name, icon, color, count, sellable }]. */
 export function groupItems(items) {
   const byName = new Map();
   const seen = new Set();
-  for (const { id, name, icon, count, sellable } of items) {
+  for (const { id, name, icon, color, count, sellable } of items) {
     if (seen.has(id)) continue;
     seen.add(id);
-    const group = byName.get(name) ?? { name, icon, count: 0, sellable: false };
+    const group = byName.get(name) ?? { name, icon, color, count: 0, sellable: false };
     group.count += count;
     group.sellable ||= sellable;
     byName.set(name, group);

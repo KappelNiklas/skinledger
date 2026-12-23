@@ -32,16 +32,30 @@ export const tableParts = (head, rows) =>
 export const textRow = (cells) => el("tr", {}, ...cells.map((textContent) => el("td", { textContent })));
 
 /** Änderung mit Pfeil, damit die Richtung nicht nur an der Farbe hängt. */
-export function delta(diff, ratio, { withAmount = true } = {}) {
+export function delta(diff, ratio, { chip = false } = {}) {
   const dir = Math.round(diff) > 0 ? "up" : Math.round(diff) < 0 ? "down" : "flat";
   const arrow = { up: "▲", down: "▼", flat: "■" }[dir];
-  return el("span", { className: `delta ${dir}` },
+  return el("span", { className: `delta ${dir}${chip ? " chip" : ""}` },
     el("span", { className: "arrow", textContent: arrow, ariaHidden: "true" }),
-    withAmount ? `${signed(diff)} (${percent(ratio)})` : percent(ratio));
+    `${signed(diff)} (${percent(ratio)})`);
 }
 
-export function itemImage(icon, size) {
+/** "AK-47 | Redline (Field-Tested)" -> Waffe, Name und Zustand für getrennte Zeilen. */
+export function splitName(name) {
+  const parts = name.split(" | ");
+  if (parts.length === 1) {
+    const kind = [[/Capsule/, "Kapsel"], [/Case/, "Kiste"], [/Package/, "Paket"], [/Key$/, "Schlüssel"]].find(([test]) => test.test(name));
+    return { kind: kind?.[1] ?? "Artikel", title: name, detail: "" };
+  }
+  const [kind, title, ...rest] = parts;
+  const wear = title.match(/^(.*) \((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/);
+  return { kind, title: wear ? wear[1] : title, detail: [wear?.[2], ...rest].filter(Boolean).join(", ") };
+}
+
+/** Bild mit einem Schein in der Farbe der Seltenheit. */
+export function itemImage(icon, size, color) {
   const box = el("span", { className: "item-image" });
+  if (color) box.style.setProperty("--rarity", `#${color}`);
   if (icon) {
     const img = el("img", { alt: "", loading: "lazy", decoding: "async", src: `https://community.akamai.steamstatic.com/economy/image/${icon}/${size}fx${size}f` });
     img.addEventListener("error", () => img.remove());

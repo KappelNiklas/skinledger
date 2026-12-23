@@ -1,26 +1,33 @@
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url("fonts/barlow-400.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url("fonts/barlow-500.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600 700; font-display: swap; src: url("fonts/barlow-600.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url("fonts/barlow-semi-condensed-600.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url("fonts/barlow-semi-condensed-700.woff2") format("woff2"); }
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f6f5f7, #161418);
-  --card: light-dark(#ffffff, #201d23);
-  --line: light-dark(#dedae2, #38333d);
-  --text: light-dark(#1d1a20, #f0edf2);
-  --muted: light-dark(#655f6b, #a8a1af);
-  --accent: light-dark(#a21caf, #e879f9);
-  --on-accent: light-dark(#ffffff, #1d0a20);
-  --ok: light-dark(#15703a, #6fd598);
+  --bg: light-dark(#f4f1f7, #0f0c14);
+  --card: light-dark(#ffffff, #19151f);
+  --line: light-dark(#e2dbe8, #2e2737);
+  --text: light-dark(#1a1320, #f5f1f9);
+  --muted: light-dark(#685d73, #a89db5);
+  --accent: light-dark(#a21caf, #e66bf7);
+  --on-accent: light-dark(#ffffff, #1f0526);
+  --ok: light-dark(#0f6f38, #5fdc93);
   --warn: light-dark(#8a5300, #f2b860);
-  --bad: light-dark(#b3261e, #ff9a91);
+  --bad: light-dark(#b8231b, #ff8f88);
+  --display: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Barlow", system-ui, sans-serif; }
 main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 20px; }
 header { display: flex; gap: 14px; align-items: center; }
-h1, h2, p { margin: 0; }
-h1 { font-size: 22px; line-height: 1.25; }
-h2 { font-size: 17px; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.2; }
+h1 { font-size: 24px; }
+h2 { font-size: 20px; }
 header p, .hint, .sub { color: var(--muted); }
-.hint, .sub { font-size: 13.5px; }
+.hint, .sub { font-size: 14.5px; }
 form, section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 10px; justify-items: start; }
 form > *, section > * { max-width: 100%; }
 #results { display: grid; gap: 20px; }
@@ -41,7 +48,7 @@ dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 
 dt { color: var(--muted); }
 dd { margin: 0; font-variant-numeric: tabular-nums; }
 .scroll { width: 100%; overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
 th { text-align: left; color: var(--muted); font-weight: 500; }
 th, td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 th:last-child, td:last-child { text-align: right; padding-right: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }

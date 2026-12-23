@@ -10,19 +10,16 @@
 <script type="module" src="dashboard.js"></script>
 </head>
 <body>
-<div class="topbar">
-  <div class="topbar-inner">
-    <img src="icon128.png" width="34" height="34" alt="">
-    <h1>SkinLedger</h1>
-    <nav aria-label="Bereiche">
-      <a href="#ausgaben">Ausgaben</a>
-      <a href="#inventar">Inventar</a>
-      <a href="#skins">Skins</a>
-    </nav>
-    <div class="actions">
-      <button type="button" id="open-settings" class="quiet">Einstellungen</button>
-      <button type="button" id="sync">Aktualisieren</button>
-    </div>
+<div class="sidebar">
+  <div class="brand"><img src="icon128.png" width="38" height="38" alt=""><h1>SkinLedger</h1></div>
+  <nav aria-label="Bereiche">
+    <a href="#ausgaben"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v3M4 7.5A2.5 2.5 0 0 0 6.5 10H20v9H6.5A2.5 2.5 0 0 1 4 16.5zM16 14.5h.01"/></svg>Ausgaben</a>
+    <a href="#inventar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h16V19H4zM6 8.5V5h12v3.5M10 12.5h4"/></svg>Inventar</a>
+    <a href="#skins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-6 4 3.5L20 6M15 6h5v5"/></svg>Skins</a>
+  </nav>
+  <div class="actions">
+    <button type="button" id="sync">Aktualisieren</button>
+    <button type="button" id="open-settings" class="quiet">Einstellungen</button>
   </div>
 </div>
 
@@ -39,17 +36,20 @@
   </section>
 
   <div class="view" id="view-ausgaben" hidden>
-    <div class="filters">
-      <label>Zeitraum <select id="period"></select></label>
-      <fieldset class="segmented">
-        <legend class="sr">Ansicht</legend>
-        <label><input type="radio" name="mode" value="spent"><span>Nur Käufe</span></label>
-        <label><input type="radio" name="mode" value="both"><span>Käufe + Verkäufe</span></label>
-      </fieldset>
+    <div class="page-head">
+      <h2>Ausgaben</h2>
+      <div class="filters">
+        <label><span class="sr">Zeitraum</span><select id="period"></select></label>
+        <fieldset class="segmented">
+          <legend class="sr">Ansicht</legend>
+          <label><input type="radio" name="mode" value="spent"><span>Nur Käufe</span></label>
+          <label><input type="radio" name="mode" value="both"><span>Käufe + Verkäufe</span></label>
+        </fieldset>
+      </div>
     </div>
 
     <div class="columns">
-      <section class="lead">
+      <section class="feature">
         <p class="label">Eigenes Geld für CS</p>
         <p class="hero" id="total"></p>
         <table id="origin"></table>
@@ -57,7 +57,7 @@
       </section>
       <section>
         <dl class="tiles" id="tiles"></dl>
-        <h2>Alle Käufe nach Quelle</h2>
+        <h3>Alle Käufe nach Quelle</h3>
         <div id="split" role="img"></div>
         <ul class="legend stacked" id="split-legend"></ul>
       </section>
@@ -65,7 +65,7 @@
 
     <section>
       <div class="section-head">
-        <h2 id="chart-title"></h2>
+        <h3 id="chart-title"></h3>
         <ul class="legend" id="chart-legend"></ul>
       </div>
       <div class="chart" id="chart"></div>
@@ -74,7 +74,7 @@
 
     <section>
       <div class="section-head">
-        <h2>Einträge</h2>
+        <h3>Einträge</h3>
         <button type="button" id="csv" class="quiet">CSV speichern</button>
       </div>
       <div class="row">
@@ -89,27 +89,28 @@
       <div class="scroll"><table id="list"></table></div>
       <button type="button" id="more" class="quiet" hidden>Mehr anzeigen</button>
     </section>
-    <ul id="notes"></ul>
+    <ul id="notes" class="notes"></ul>
   </div>
 
   <div class="view" id="view-inventar" hidden>
-    <section id="inventory-empty" hidden><h2>Inventar noch nicht geladen</h2><p id="inventory-reason"></p></section>
+    <div class="page-head">
+      <h2>Inventar</h2>
+      <fieldset class="segmented" id="inventory-ranges">
+        <legend class="sr">Zeitraum</legend>
+        <label><input type="radio" name="inventory-range" value="30"><span>1 M</span></label>
+        <label><input type="radio" name="inventory-range" value="91"><span>3 M</span></label>
+        <label><input type="radio" name="inventory-range" value="182"><span>6 M</span></label>
+        <label><input type="radio" name="inventory-range" value="365"><span>1 J</span></label>
+        <label><input type="radio" name="inventory-range" value="1095"><span>3 J</span></label>
+      </fieldset>
+    </div>
+    <section id="inventory-empty" hidden><h3>Inventar noch nicht geladen</h3><p id="inventory-reason"></p></section>
     <div class="view" id="inventory-content">
-      <section>
-        <div class="section-head top">
-          <div>
-            <p class="label" id="inventory-label"></p>
-            <p class="hero" id="inventory-total"></p>
-            <p id="inventory-delta"></p>
-          </div>
-          <fieldset class="segmented">
-            <legend class="sr">Zeitraum</legend>
-            <label><input type="radio" name="inventory-range" value="30"><span>1 M</span></label>
-            <label><input type="radio" name="inventory-range" value="91"><span>3 M</span></label>
-            <label><input type="radio" name="inventory-range" value="182"><span>6 M</span></label>
-            <label><input type="radio" name="inventory-range" value="365"><span>1 J</span></label>
-            <label><input type="radio" name="inventory-range" value="1095"><span>3 J</span></label>
-          </fieldset>
+      <section class="feature">
+        <p class="label" id="inventory-label"></p>
+        <div class="hero-row">
+          <p class="hero" id="inventory-total"></p>
+          <p id="inventory-delta"></p>
         </div>
         <div class="chart" id="inventory-chart"></div>
         <p class="sub">Zeigt, was die Artikel, die du heute besitzt, früher wert waren. Käufe und Verkäufe verändern die Linie deshalb nicht, nur die Preise.</p>
@@ -119,35 +120,34 @@
       <dl class="tiles boxed" id="inventory-tiles"></dl>
 
       <div class="columns even">
-        <section><h2>Am stärksten gestiegen</h2><ul class="movers" id="winners"></ul></section>
-        <section><h2>Am stärksten gefallen</h2><ul class="movers" id="losers"></ul></section>
+        <section><h3>Am stärksten gestiegen</h3><ul class="movers" id="winners"></ul></section>
+        <section><h3>Am stärksten gefallen</h3><ul class="movers" id="losers"></ul></section>
       </div>
       <ul class="notes" id="inventory-notes"></ul>
     </div>
   </div>
 
   <div class="view" id="view-skins" hidden>
-    <div class="filters">
+    <div class="page-head">
+      <h2>Skins</h2>
       <fieldset class="segmented">
         <legend class="sr">Welche Skins</legend>
         <label><input type="radio" name="skin-status" value="all"><span>Alle</span></label>
         <label><input type="radio" name="skin-status" value="owned"><span>Im Inventar</span></label>
-        <label><input type="radio" name="skin-status" value="past"><span>Früher gekauft</span></label>
+        <label><input type="radio" name="skin-status" value="sold"><span>Verkauft</span></label>
+        <label><input type="radio" name="skin-status" value="gone"><span>Nicht mehr da</span></label>
       </fieldset>
-      <label>Änderung <select id="skin-range">
-        <option value="buy">seit Kauf</option>
-        <option value="30">letzter Monat</option>
-        <option value="91">letzte 3 Monate</option>
-        <option value="365">letztes Jahr</option>
-      </select></label>
-      <label>Sortierung <select id="skin-sort">
-        <option value="price">Preis</option>
-        <option value="up">Stärkster Anstieg</option>
-        <option value="down">Stärkster Verlust</option>
-        <option value="recent">Zuletzt gekauft</option>
-        <option value="name">Name</option>
-      </select></label>
+    </div>
+    <dl class="tiles boxed" id="skin-totals"></dl>
+    <div class="row">
       <input id="skin-search" type="search" placeholder="Skin suchen" aria-label="Skin suchen">
+      <select id="skin-sort" aria-label="Sortierung">
+        <option value="price">Teuerste zuerst</option>
+        <option value="up">Größter Gewinn</option>
+        <option value="down">Größter Verlust</option>
+        <option value="recent">Zuletzt gehandelt</option>
+        <option value="name">Name</option>
+      </select>
     </div>
     <p class="sub" id="skin-summary"></p>
     <ul id="skin-list"></ul>
@@ -158,19 +158,18 @@
 <div id="tooltip" hidden></div>
 
 <dialog id="skin" aria-labelledby="skin-name">
+  <button type="button" id="skin-close" class="quiet" aria-label="Schließen">✕</button>
   <div class="skin-head">
-    <span id="skin-image"></span>
+    <div id="skin-image"></div>
     <div>
+      <p class="kind" id="skin-kind"></p>
       <h2 id="skin-name"></h2>
-      <p class="sub" id="skin-status"></p>
+      <p id="skin-status"></p>
     </div>
-    <button type="button" id="skin-close" class="quiet" aria-label="Schließen">✕</button>
   </div>
-  <div class="section-head top">
-    <div>
-      <p class="hero small" id="skin-price"></p>
-      <p id="skin-delta"></p>
-    </div>
+  <dl class="tiles boxed" id="skin-facts"></dl>
+  <div class="section-head">
+    <p id="skin-delta"></p>
     <fieldset class="segmented">
       <legend class="sr">Zeitraum</legend>
       <label id="range-buy"><input type="radio" name="detail-range" value="buy"><span>Seit Kauf</span></label>
@@ -182,10 +181,10 @@
   </div>
   <div class="chart" id="skin-chart"></div>
   <ul class="legend" id="skin-legend"></ul>
-  <dl class="tiles" id="skin-facts"></dl>
+  <p class="sub" id="skin-note"></p>
   <details id="skin-trades-box" open><summary>Deine Käufe und Verkäufe</summary><div class="scroll"><table id="skin-trades"></table></div></details>
   <details><summary>Verlauf als Tabelle anzeigen</summary><div class="scroll numbers" id="skin-table"></div></details>
-  <p><a id="skin-link" target="_blank" rel="noreferrer">Am Steam-Markt ansehen</a></p>
+  <p><a id="skin-link" target="_blank" rel="noreferrer">Bei CSFloat ansehen</a></p>
 </dialog>
 
 <dialog id="settings" aria-labelledby="settings-title">

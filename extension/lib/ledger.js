@@ -29,12 +29,12 @@ function problemOf({ items, total, error }) {
   return new SourceError(`Nur ${items.length} von ${total} Einträgen geladen.`);
 }
 
-const iconsOf = (list) => Object.fromEntries(list.filter((e) => e.icon).map((e) => [e.name, e.icon]));
+const pick = (list, field) => Object.fromEntries(list.filter((e) => e[field]).map((e) => [e.name, e[field]]));
 
 async function fetchMarket(options) {
   const result = await loadMarketHistory(options);
   const entries = result.items.map(normalizeMarketItem).filter((e) => e.isCs);
-  return { entries: entries.map(slim), icons: iconsOf(entries), error: problemOf(result) };
+  return { entries: entries.map(slim), icons: pick(entries, "icon"), colors: pick(entries, "color"), error: problemOf(result) };
 }
 
 async function fetchShop(options) {
@@ -53,7 +53,7 @@ async function fetchCsfloat(options) {
   ];
   return {
     entries: trades.filter((e) => e.status === "done").map(slim),
-    icons: iconsOf(trades),
+    icons: pick(trades, "icon"), colors: pick(trades, "color"),
     steamId: bought.items[0]?.buyer_id ?? sold.items[0]?.seller_id ?? null,
     open: trades.filter((e) => e.status === "open").length,
     cash: cashMovements(moves.items),
@@ -104,7 +104,7 @@ export async function syncInventory(previous, names, options, now = Date.now()) 
   const [stock, list] = await Promise.all([attempt(loadInventory), attempt(loadPriceList)]);
   // Medaillen, Standardwaffen und Ähnliches lassen sich nicht verkaufen und haben keinen Preis.
   const items = stock
-    ? stock.items.filter((i) => i.sellable || list?.has(i.name)).map(({ name, icon, count }) => ({ name, icon, count }))
+    ? stock.items.filter((i) => i.sellable || list?.has(i.name)).map(({ sellable, ...item }) => item)
     : previous?.items ?? null;
   const wanted = [...new Set([...names, ...(items ?? []).map((i) => i.name)])];
   const floatPrices = list
@@ -117,12 +117,15 @@ export async function syncInventory(previous, names, options, now = Date.now()) 
   };
 }
 
-export async function syncRates(ledger, options) {
+/** Weiter zurück reichen die Preisverläufe von CSFloat nicht. */
+const RATES_SINCE = Date.UTC(2020, 0, 1);
+
+export function syncRates(ledger, options) {
   const times = Object.values(ledger)
     .flatMap((s) => [...(s?.entries ?? []), ...(s?.cash ?? [])])
     .filter((e) => e.currency === "USD" && e.time)
     .map((e) => e.time);
-  return times.length ? loadRates(new Date(Math.min(...times)), options) : {};
+  return loadRates(new Date(Math.min(RATES_SINCE, ...times)), options);
 }
 
 /** Alle Einträge in Euro. Was sich nicht umrechnen lässt, bekommt eur = null. */

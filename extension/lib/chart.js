@@ -1,6 +1,6 @@
 const NS = "http://www.w3.org/2000/svg";
 const PLOT = 220;
-const LEFT = 62;
+const LEFT = 64;
 const TOP = 20;
 const BOTTOM = 40;
 const GAP = 2;
@@ -133,33 +133,45 @@ function markerShape(kind, x, y) {
 
 /**
  * Preis- oder Wertverlauf. `points`: [{ day, value }], aufsteigend, Tage seit 1970.
- * `markers`: [{ day, kind }] sitzen auf der Linie. Die Achse beginnt nicht bei null,
- * weil es um die Veränderung geht.
+ * `markers`: [{ day, kind, value }] sitzen auf dem tatsächlich gezahlten Betrag.
+ * `reference` (ein Betrag) zeichnet eine gestrichelte Vergleichslinie. Die Achse
+ * beginnt nicht bei null, weil es um die Veränderung geht.
  */
-export function drawLine(host, { points, markers = [], formatAxis, onHover, label, height: plot = 240 }) {
+export function drawLine(host, { points, markers = [], reference, formatAxis, onHover, label, height: plot = 240 }) {
   const width = Math.max(280, host.clientWidth);
   const right = 12;
+  const first = points[0].day;
+  const last = points.at(-1).day;
   const values = points.map((p) => p.value);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  // Ein Kauf weit außerhalb (etwa mit teuren Stickern) soll die Kurve nicht plattdrücken.
+  const fits = (v) => v >= low * 0.5 && v <= high * 1.6;
+  const visible = markers.filter((m) => m.day >= first && m.day <= last);
+  const extra = [...visible.map((m) => m.value), ...(reference === undefined ? [] : [reference])].filter(fits);
+  const min = Math.min(low, ...extra);
+  const max = Math.max(high, ...extra);
   const step = Math.max(1, niceStep(Math.max(max - min, max * 0.04, 2), 4));
   const lo = Math.max(0, Math.floor(min / step) * step);
   const hi = Math.max(lo + step, Math.ceil(max / step) * step);
-  const first = points[0].day;
-  const last = points.at(-1).day;
   const span = Math.max(1, last - first);
   const x = (day) => LEFT + ((day - first) / span) * (width - LEFT - right);
-  const y = (v) => TOP + ((hi - v) / (hi - lo)) * plot;
+  const y = (v) => TOP + ((hi - Math.min(hi, Math.max(lo, v))) / (hi - lo)) * plot;
   const height = TOP + plot + 28;
   const axis = formatAxis(step);
 
   const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, tabindex: 0, role: "img", "aria-label": label });
+  const fill = `fill-${host.id}`;
+  const gradient = svg("linearGradient", { id: fill, x1: 0, y1: 0, x2: 0, y2: 1 });
+  gradient.append(
+    svg("stop", { offset: 0, "stop-color": "var(--line-series)", "stop-opacity": 0.28 }),
+    svg("stop", { offset: 1, "stop-color": "var(--line-series)", "stop-opacity": 0 }));
+  root.append(gradient);
   for (let v = lo; v <= hi + step / 2; v += step) {
     root.append(
       svg("line", { x1: LEFT, x2: width, y1: y(v), y2: y(v), stroke: "var(--grid)" }),
       svg("text", { x: LEFT - 10, y: y(v) + 4, "text-anchor": "end" }, axis(v)));
   }
-  const ticks = Math.max(2, Math.min(7, Math.floor((width - LEFT) / 110)));
+  const ticks = Math.max(2, Math.min(7, Math.floor((width - LEFT) / 110), span + 1));
   const format = span <= 200 ? dayMonth : monthYear;
   for (let i = 0; i < ticks; i++) {
     const day = Math.round(first + (span * i) / (ticks - 1));
@@ -169,18 +181,22 @@ export function drawLine(host, { points, markers = [], formatAxis, onHover, labe
 
   const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.day).toFixed(1)},${y(p.value).toFixed(1)}`).join("");
   root.append(
-    svg("path", { d: `${line}L${x(last)},${y(lo)}L${x(first)},${y(lo)}Z`, fill: "var(--line-series)", opacity: 0.1 }),
+    svg("path", { d: `${line}L${x(last)},${y(lo)}L${x(first)},${y(lo)}Z`, fill: `url(#${fill})` }),
     svg("path", { d: line, fill: "none", stroke: "var(--line-series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  if (reference !== undefined && fits(reference)) {
+    const at = y(reference);
+    root.append(svg("line", { x1: LEFT, x2: width - right, y1: at, y2: at, stroke: "var(--muted)", "stroke-width": 1.5, "stroke-dasharray": "5 5" }));
+  }
 
   const nearest = (day) => {
     let best = 0;
     points.forEach((p, i) => { if (Math.abs(p.day - day) < Math.abs(points[best].day - day)) best = i; });
     return best;
   };
-  const shown = markers.filter((m) => m.day >= first && m.day <= last).map((m) => ({ ...m, at: nearest(m.day) }));
-  for (const m of shown) root.append(markerShape(m.kind, x(points[m.at].day), y(points[m.at].value)));
+  const shown = visible.map((m) => ({ ...m, at: nearest(m.day) }));
   const dot = (attrs) => svg("circle", { r: 4.5, fill: "var(--line-series)", stroke: "var(--card)", "stroke-width": 2, ...attrs });
-  if (!shown.some((m) => m.at === points.length - 1)) root.append(dot({ cx: x(last), cy: y(points.at(-1).value) }));
+  root.append(dot({ cx: x(last), cy: y(points.at(-1).value) }));
+  for (const m of shown) root.append(markerShape(m.kind, x(points[m.at].day), y(m.value)));
 
   const hair = svg("line", { y1: TOP, y2: TOP + plot, stroke: "var(--axis)", visibility: "hidden" });
   const cursor = dot({ visibility: "hidden", r: 5 });
@@ -201,17 +217,17 @@ export function drawLine(host, { points, markers = [], formatAxis, onHover, labe
   host.replaceChildren(root);
 }
 
-/** Kleiner Verlauf für Listen, ohne Achsen. Die Zahlen stehen daneben. */
-export function sparkline(points, dir) {
-  const [w, h, pad] = [112, 34, 4];
-  const root = svg("svg", { class: `spark ${dir}`, viewBox: `0 0 ${w} ${h}`, width: w, height: h, "aria-hidden": "true" });
-  if (points.length < 2) return root;
-  const values = points.map((p) => p.value);
+/** Kleiner Verlauf für die Karten, ohne Achsen. Die Zahlen stehen daneben. */
+export function sparkline(values, dir) {
+  const [w, h, pad] = [240, 48, 3];
+  const root = svg("svg", { class: `spark ${dir}`, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none", "aria-hidden": "true" });
+  if (values.length < 2) return root;
   const [min, max] = [Math.min(...values), Math.max(...values)];
-  const x = (i) => pad + (i / (points.length - 1)) * (w - 2 * pad);
+  const x = (i) => (i / (values.length - 1)) * w;
   const y = (v) => (max === min ? h / 2 : pad + ((max - v) / (max - min)) * (h - 2 * pad));
+  const line = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   root.append(
-    svg("path", { d: values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(""), fill: "none", "stroke-width": 1.75, "stroke-linejoin": "round", "stroke-linecap": "round" }),
-    svg("circle", { cx: x(points.length - 1), cy: y(values.at(-1)), r: 2.75 }));
+    svg("path", { class: "area", d: `${line}L${w},${h}L0,${h}Z` }),
+    svg("path", { class: "line", d: line, fill: "none", "vector-effect": "non-scaling-stroke" }));
   return root;
 }
