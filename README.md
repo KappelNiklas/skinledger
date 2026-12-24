@@ -58,7 +58,7 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - **Alle Käufe**: Summe sämtlicher Käufe, auch der aus Verkaufserlösen bezahlten.
 - Steam-Markt: Käufe inklusive Käufergebühr, Verkäufe nach Gebühren.
 - Steam-Shop: nur CS-Einträge. Markt-Sammeleinträge und Guthaben-Aufladungen zählen nicht, Erstattungen werden abgezogen.
-- CSFloat: nur abgeschlossene Trades (`verified`). Verkäufe zählen mit dem Betrag, den CSFloat gutgeschrieben hat. Strafen und Einzahlungsgebühren sind nicht enthalten.
+- CSFloat: nur abgeschlossene Trades (`verified`). Verkäufe zählen mit dem Betrag, den CSFloat gutgeschrieben hat, also nach 2 % Gebühr. Fehlt die Gutschrift, werden die 2 % geschätzt. Strafen und Einzahlungsgebühren sind nicht enthalten.
 - US-Dollar werden mit dem EZB-Kurs vom Tag des Geschäfts umgerechnet.
 - Scheitert ein Abgleich, bleibt der letzte vollständige Stand der Quelle erhalten.
 
@@ -69,7 +69,7 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - Skins, die oft mit teuren Stickern verkauft werden, haben bei CSFloat viel zu hohe Tagesdurchschnitte. Ihr Verlauf wird auf das günstigste Angebot umgerechnet, das Fenster sagt das dazu.
 - Das Inventardiagramm hat zwei Ansichten. „Wie es war“ zeigt, was an jedem Tag wirklich im Inventar lag. „Nur heutige Artikel“ zeigt, was die heute vorhandenen Artikel früher wert waren.
 - Dollarpreise werden mit dem EZB-Kurs des jeweiligen Tages umgerechnet. CSFloat-Verläufe reichen höchstens bis 2020 zurück.
-- Pro Artikel gibt es einen Preis. Float, Sticker und Doppler-Phasen zählen nicht extra. Die Verkaufsgebühr von CSFloat ist beim heutigen Wert nicht abgezogen.
+- Pro Artikel gibt es einen Preis. Float, Sticker und Doppler-Phasen zählen nicht extra. Die Verkaufsgebühr von CSFloat (2 %) ist beim heutigen Wert nicht abgezogen, unter „Skins“ steht, wie viel das wäre.
 - Artikel in Lagereinheiten und solche, die gerade zum Verkauf stehen, liefert Steam nicht mit dem Inventar. Sie erscheinen als „Nicht mehr da“, ebenso geöffnete Kisten.
 - Bis zu sechs Preisverläufe laden gleichzeitig. CSFloat erlaubt etwa 500 Abrufe pro Tag, was dann noch fehlt, kommt beim nächsten Mal.
 

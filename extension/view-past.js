@@ -1,7 +1,8 @@
 import { isCheap, priceAt, today } from "./lib/prices.js";
 import { stockOn } from "./lib/stock.js";
-import { itemCard } from "./lib/cards.js";
-import { $, delta, el, eur, formatDay, num, tile } from "./lib/ui.js";
+import { gainText, itemCard } from "./lib/cards.js";
+import { PRICE, resultRow } from "./lib/result.js";
+import { $, el, eur, formatDay, num } from "./lib/ui.js";
 
 const PAGE = 48;
 const DEFAULT_DAYS_AGO = 30;
@@ -41,10 +42,10 @@ export function pastCard({ name, count, then, now }) {
   return itemCard({
     name, icon: look?.icon, color: look?.color, count, onOpen: () => openSkin(name),
     pairs: [["Damals", price(then)], ["Heute", price(now)]],
+    change: [then, now],
     footer: then === null
       ? el("span", { className: "gain flat", textContent: "\u00a0" })
-      : el("span", { className: `gain ${{ 1: "up", 0: "flat", "-1": "down" }[Math.sign(Math.round(now) - Math.round(then))]}` },
-        el("span", { textContent: "Seitdem" }), delta(Math.round(now) - Math.round(then), then ? now / then - 1 : 0)),
+      : gainText({ diff: Math.round(now) - Math.round(then), ratio: then ? now / then - 1 : 0 }, { words: PRICE }),
   });
 }
 
@@ -76,11 +77,16 @@ export function renderPast() {
   const priced = items.filter((i) => i.then !== null);
   const sum = (field) => priced.reduce((total, i) => total + i.count * i[field], 0);
   const [then, current] = [sum("then"), sum("now")];
-  $("past-tiles").replaceChildren(...[
-    ["Wert an diesem Tag", eur(then)],
-    ["Artikel", num(items.reduce((total, i) => total + i.count, 0)), `${num(items.length)} verschiedene`],
-    ["Dieselben Artikel heute", eur(current), delta(Math.round(current) - Math.round(then), then ? current / then - 1 : 0)],
-  ].map(tile));
+  $("past-result").hidden = !items.length;
+  $("past-result").replaceChildren(
+    el("div", { className: "result-total" },
+      el("h3", { textContent: "Wert an diesem Tag" }),
+      el("p", { className: "hero", textContent: eur(then) }),
+      el("p", { className: "sub", textContent: `${num(items.reduce((total, i) => total + i.count, 0))} Stück, ${num(items.length)} verschiedene Artikel.` })),
+    el("ul", { className: "result-parts" }, resultRow({
+      title: "Dieselben Artikel seitdem", small: "", count: priced.length, cost: then, diff: Math.round(current) - Math.round(then),
+      costLabel: "Damals", valueLabel: "Heute", words: PRICE, none: "Dafür fehlen noch die Preise.",
+    })));
 
   $("past-list").replaceChildren(...items.slice(0, view.shown).map(pastCard));
   $("past-more").hidden = items.length <= view.shown;

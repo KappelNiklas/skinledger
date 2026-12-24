@@ -1,9 +1,11 @@
 import { dayToDate, priceAt, today } from "./lib/prices.js";
 import { changeOf, gainOf, inventorySeries, sampleDays, totals } from "./lib/portfolio.js";
-import { gainText, searchText, showCards, showNothing, showText } from "./lib/cards.js";
+import { cardBar, gainText, searchText, showCards, showNothing, showText } from "./lib/cards.js";
 import { drawLine, sparkline } from "./lib/chart.js";
+import { SALE_FEE } from "./lib/csfloat.js";
+import { PRICE, VALUE, barPart, bar, resultRow, resultText, showResult } from "./lib/result.js";
 import { searcher } from "./lib/search.js";
-import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, showTooltip, splitName, tableParts, textRow, tile } from "./lib/ui.js";
+import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, shareText, showTooltip, splitName, tableParts, textRow, tile } from "./lib/ui.js";
 import { initFound, renderFound } from "./view-found.js";
 import { initPast, pastDay, pastSeries, renderPast, showDay, waitingForPast } from "./view-past.js";
 
@@ -51,7 +53,8 @@ function renderInventoryChart(items, range) {
   const [start, end] = [points[0].value, points.at(-1).value];
   $("inventory-total").textContent = eur(end);
   $("inventory-delta").replaceChildren(
-    delta(end - start, real || !start ? null : end / start - 1, { chip: true }), ` ${span}${real ? ", mit Käufen und Verkäufen" : ""}`);
+    delta(end - start, { chip: true }),
+    real || !start ? ` ${span}${real ? ", mit Käufen und Verkäufen" : ""}` : ` ${resultText(end - start, end / start - 1, VALUE)} ${span}`);
   const what = real ? "Wert deines Inventars an jedem Tag" : "Wert deiner heutigen Artikel";
   drawLine($("inventory-chart"), {
     points, formatAxis: eurAxis, height: 280,
@@ -71,18 +74,31 @@ function pickDay(day) {
   $("past").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
-function gainTile(label, diff, cost, count) {
-  return [label, count ? delta(diff, cost ? diff / cost : 0) : "–", count ? `${num(count)} Stück, gekauft für ${eur(cost)}` : "kein Kauf bekannt"];
+const feeNote = (cents) => `Noch nicht abgezogen: ${eur(cents * SALE_FEE)} CSFloat-Gebühr (${shareText(SALE_FEE)}), falls du alles verkaufst.`;
+
+/** Was heute im Inventar liegt, verglichen mit dem Kaufpreis. */
+const openResult = (sum, title) => ({
+  title, count: sum.held, cost: sum.openCost, diff: sum.open, valueLabel: "Heute wert",
+  note: feeNote(sum.openCost + sum.open), none: "Kein Skin mit bekanntem Kaufpreis und heutigem Preis.",
+});
+
+/** Zeile mit Bild, die einen Skin öffnet. */
+function skinRow({ icon, color }, name, note, side, onOpen, ...more) {
+  const button = el("button", { type: "button", className: "mover" }, itemImage(icon, 128, color),
+    el("span", { className: "name" }, name, el("small", { textContent: note })), side, ...more);
+  button.addEventListener("click", onOpen);
+  return button;
 }
 
-function renderInventoryTiles(items, priced) {
-  const sum = totals(state.skins, state.prices);
-  const top = priced.map((i) => ({ name: i.name, price: priceAt(state.prices[i.name], today()) })).sort((a, b) => b.price - a.price)[0];
-  $("inventory-tiles").replaceChildren(...[
-    gainTile("Ergebnis seit Kauf", sum.open, sum.openCost, sum.held),
-    ["Artikel", num(items.reduce((n, i) => n + i.count, 0)), `${num(items.length)} verschiedene`],
-    ...(top ? [["Wertvollster Artikel", eur(top.price), top.name]] : []),
-  ].map(tile));
+function renderInventoryResult(items, priced) {
+  const top = priced.map((i) => ({ ...i, price: priceAt(state.prices[i.name], today()) })).sort((a, b) => b.price - a.price)[0];
+  const count = items.reduce((n, i) => n + i.count, 0);
+  $("inventory-result").replaceChildren(
+    el("ul", { className: "result-parts" }, resultRow(openResult(totals(state.skins, state.prices), "Ergebnis seit Kauf"))),
+    el("div", { className: "result-side" },
+      ...(top ? [el("h4", { textContent: "Wertvollster Artikel" }),
+        skinRow(top, top.name, top.count > 1 ? `${num(top.count)} Stück, Preis pro Stück` : "1 Stück", el("b", { className: "result-price", textContent: eur(top.price) }), () => openByName(top.name))] : []),
+      el("p", { className: "result-line" }, "Im Inventar", el("span", {}, el("b", { textContent: `${num(count)} Stück` }), `, ${num(items.length)} verschiedene`))));
 }
 
 function renderMovers(range) {
@@ -91,16 +107,22 @@ function renderMovers(range) {
     .filter((m) => m.change)
     .map((m) => ({ ...m, total: m.change.diff * m.skin.owned }))
     .sort((a, b) => b.total - a.total);
+  const up = moves.filter((m) => Math.round(m.total) > 0).slice(0, MOVERS);
+  const down = moves.filter((m) => Math.round(m.total) < 0).reverse().slice(0, MOVERS);
+  // Beide Listen haben denselben Maßstab, so lassen sich Gewinner und Verlierer vergleichen.
+  const scale = Math.max(1, ...[...up, ...down].map((m) => Math.abs(m.total)));
   const list = (rows, empty) => (rows.length ? rows.map(({ skin, change, total }) => {
     const each = eur(change.current);
-    const button = el("button", { type: "button", className: "mover" }, itemImage(skin.icon, 128, skin.color),
-      el("span", { className: "name" }, skin.name, el("small", { textContent: skin.owned > 1 ? `${num(skin.owned)} Stück, je ${each}` : each })),
-      delta(total, change.ratio));
-    button.addEventListener("click", () => openLot(skin.lots[0], { 182: "365", 1095: "max" }[range] ?? range));
-    return el("li", {}, button);
+    return el("li", {}, skinRow(skin, skin.name, skin.owned > 1 ? `${num(skin.owned)} Stück, je ${each}` : each,
+      el("span", { className: "result-gain" }, delta(total), el("small", { textContent: resultText(total, change.ratio, PRICE) })),
+      () => openLot(skin.lots[0], { 182: "365", 1095: "max" }[range] ?? range),
+      bar([barPart(total > 0 ? "up" : "down", Math.abs(total), scale)], "thin")));
   }) : [el("li", { className: "sub", textContent: empty })]);
-  $("winners").replaceChildren(...list(moves.filter((m) => Math.round(m.total) > 0).slice(0, MOVERS), "In diesem Zeitraum ist nichts gestiegen."));
-  $("losers").replaceChildren(...list(moves.filter((m) => Math.round(m.total) < 0).reverse().slice(0, MOVERS), "In diesem Zeitraum ist nichts gefallen."));
+  $("winners").replaceChildren(...list(up, "In diesem Zeitraum ist nichts gestiegen."));
+  $("losers").replaceChildren(...list(down, "In diesem Zeitraum ist nichts gefallen."));
+  // Eine leere Liste soll neben einer vollen keine große leere Fläche sein.
+  $("movers").classList.toggle("single", !up.length !== !down.length);
+  $("movers").classList.toggle("falling", !up.length && down.length > 0);
 }
 
 export function renderInventory() {
@@ -145,7 +167,7 @@ export function renderInventory() {
     $("inventory-chart").replaceChildren();
     $("inventory-table").replaceChildren();
   }
-  renderInventoryTiles(items, priced);
+  renderInventoryResult(items, priced);
   renderMovers(range);
 
   const notes = [];
@@ -181,7 +203,6 @@ function skinCard({ lot, price, gain }) {
   const series = seriesOf(skin);
   const from = Math.min(firstDay(lot) ?? today() - 365, today() - 30);
   const values = series?.d.length > 1 ? sampleDays(from, today(), 60).map((day) => priceAt(series, day)) : [];
-  const move = values.length ? Math.round(values.at(-1) - values[0]) : 0;
   const footer = lot.status === "gone"
     ? el("span", { className: "gain flat", textContent: "Kein Verkauf gefunden" })
     : gainText(gain);
@@ -189,9 +210,9 @@ function skinCard({ lot, price, gain }) {
     itemImage(skin.icon, 256, skin.color),
     badge(lot),
     el("span", { className: "card-name" }, el("span", { className: "kind", textContent: kind }), el("strong", { textContent: title }), el("span", { className: "kind", textContent: detail || "\u00a0" })),
-    sparkline(values, move > 0 ? "up" : move < 0 ? "down" : "flat"),
+    sparkline(values),
     el("span", { className: "pairs" }, ...pairs(lot, price).map(([label, value]) => el("span", {}, el("small", { textContent: label }), " ", el("b", { textContent: value })))),
-    footer);
+    cardBar(...(gain ? [lot.paid, lot.status === "sold" ? lot.soldFor : price] : [null, null])), footer);
   button.addEventListener("click", () => openLot(lot, "buy"));
   return el("li", {}, button);
 }
@@ -219,14 +240,21 @@ function showStatus(status) {
   renderSkins();
 }
 
+function renderResult() {
+  const sum = totals(state.skins, state.prices);
+  showResult($("skin-totals"), [
+    {
+      title: "Verkauft", count: sum.sold, cost: sum.realizedCost, diff: sum.realized, valueLabel: "Erlös",
+      note: sum.fee ? `Schon abgezogen: ${eur(sum.fee)} CSFloat-Gebühr (${shareText(sum.fee / sum.feeBase)}).` : "",
+      none: "Noch kein Verkauf, zu dem der Kaufpreis bekannt ist.",
+    },
+    openResult(sum, "Im Inventar"),
+  ]);
+}
+
 export function renderSkins() {
   setStatus(view.status);
-  const sum = totals(state.skins, state.prices);
-  $("skin-totals").replaceChildren(...[
-    gainTile("Ergebnis aus Verkäufen", sum.realized, sum.realizedCost, sum.sold),
-    gainTile("Ergebnis im Inventar", sum.open, sum.openCost, sum.held),
-    gainTile("Zusammen", sum.realized + sum.open, sum.realizedCost + sum.openCost, sum.sold + sum.held),
-  ].map(tile));
+  renderResult();
 
   const match = searcher($("skin-search").value);
   const found = state.skins.filter((s) => !match || match(searchText(s.name))).flatMap((s) => s.lots);
@@ -267,7 +295,7 @@ function renderDetailChart(lot, series, range) {
   const text = range === "buy" ? "am Markt seit deinem Kauf" : `am Markt ${RANGE_TEXT[range]}`;
   // Die Linie beginnt etwas vor dem Kauf, verglichen wird mit dem Kauftag selbst.
   const before = range === "buy" ? priceAt(series, firstDay(lot)) : start;
-  $("skin-delta").replaceChildren(delta(end - before, before ? end / before - 1 : 0, { chip: true }), ` ${text}`);
+  $("skin-delta").replaceChildren(delta(end - before, { chip: true }), ` ${resultText(end - before, before ? end / before - 1 : 0, PRICE)} ${text}`);
   const markers = [...skin.buys, ...skin.sales].map((e) => ({ day: today(e.date.getTime()), kind: e.kind, value: e.eur, entry: e }));
   drawLine($("skin-chart"), {
     points, markers, formatAxis: eurAxis, height: 230,
@@ -298,10 +326,17 @@ function renderDetail() {
   $("skin-status").replaceChildren(...skin.lots.map(badge));
   $("skin-link").href = `https://csfloat.com/search?market_hash_name=${encodeURIComponent(skin.name)}`;
   const gain = gainOf(lot, price);
-  $("skin-facts").replaceChildren(...[
-    ...pairs(lot, price),
-    ...(gain ? [[(gain.diff < 0 ? "Verlust" : "Gewinn") + (lot.count > 1 ? " pro Stück" : ""), delta(gain.diff, gain.ratio)]] : []),
-  ].map(tile));
+  const sold = lot.status === "sold";
+  $("skin-result").hidden = !gain;
+  $("skin-result").replaceChildren(...(gain ? [resultRow({
+    title: lot.count > 1 ? "Ergebnis pro Stück" : "Ergebnis", small: statusText(lot), count: lot.count, cost: lot.paid, diff: gain.diff,
+    valueLabel: sold ? "Verkauft für" : "Heute wert",
+    note: !sold ? `Bei einem Verkauf auf CSFloat gehen davon noch ${eur(price * SALE_FEE)} Gebühr ab (${shareText(SALE_FEE)}).`
+      : price !== null ? `Nach Gebühren gerechnet. Heute liegt der Preis auf CSFloat bei ${eur(price)}.` : "Nach Gebühren gerechnet.",
+  })] : []));
+  // Ohne Kaufpreis oder heutigen Preis gibt es nichts zu vergleichen, dann stehen dort nur die bekannten Beträge.
+  $("skin-facts").hidden = Boolean(gain);
+  $("skin-facts").replaceChildren(...(gain ? [] : pairs(lot, price).map(tile)));
 
   $("range-buy").hidden = firstDay(lot) === null;
   if (view.detailRange === "buy" && firstDay(lot) === null) view.detailRange = "365";

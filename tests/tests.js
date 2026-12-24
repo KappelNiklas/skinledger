@@ -1,6 +1,7 @@
 // Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe README.
 import { deepFind, describeShape, fingerprint, knownFrom, parseMoney, parseSteamDate, pool, request, toDate } from "../extension/lib/util.js";
 import { splitName } from "../extension/lib/ui.js";
+import { PRICE, resultText } from "../extension/lib/result.js";
 import { searcher } from "../extension/lib/search.js";
 import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "../extension/lib/steam-store.js";
@@ -154,7 +155,7 @@ await test("Markt im echten Format: Kauf mit Gebühr, Verkauf netto, Euro", () =
 await test("CSFloat-Verkäufe zählen nach Gebühren", () => {
   const sales = ["a", "b"].map((id) => normalizeTrade({ state: "verified", created_at: "2025-01-02T10:00:00Z", contract_id: id, contract: { price: 1000 } }, "seller"));
   const tx = [{ type: "contract_sold", balance_offset: 0, details: { contract_id: "a" } }, { type: "trade_verified", balance_offset: 980, details: { contract_id: "a" } }];
-  eq(applySaleProceeds(sales, saleProceeds(tx)).map((s) => [s.cents, s.feeCents ?? null, !!s.gross]), [[980, 20, false], [1000, null, true]]);
+  eq(applySaleProceeds(sales, saleProceeds(tx)).map((s) => [s.cents, s.feeCents ?? null, !!s.gross]), [[980, 20, false], [980, 20, true]]);
 });
 const ecb = "KEY,FREQ,TIME_PERIOD,OBS_VALUE\nX,D,2025-01-03,1.03\nX,D,2025-01-06,1.04\n";
 await test("EZB-Kurse, am Wochenende der letzte Bankarbeitstag", async () => {
@@ -471,7 +472,12 @@ await test("Gewinn: Verkauftes zählt mit dem Erlös, Bestand mit dem heutigen P
   eq([gainOf(owned, 260), gainOf(sold, 260), gainOf(owned, null)], [{ diff: 60, ratio: 260 / 200 - 1 }, { diff: 50, ratio: 0.5 }, null]);
   eq([gainOf({ status: "gone", paid: 1 }, 5), gainOf({ status: "owned", paid: null }, 5)], [null, null]);
   // Drei im Bestand, aber nur ein Kauf bekannt: Nur der zählt.
-  eq(totals([skin], { X: { d: [5], c: [260] } }, 5), { realized: 50, realizedCost: 100, sold: 1, open: 60, openCost: 200, held: 1 });
+  eq(totals([skin], { X: { d: [5], c: [260] } }, 5), { realized: 50, realizedCost: 100, sold: 1, open: 60, openCost: 200, held: 1, fee: 0, feeBase: 0 });
+  // 2 % Gebühr auf 1000 US-Cent, in Euro umgerechnet.
+  const [paid] = buildSkins([trade(1, "purchase", 700), { ...trade(2, "sale", 490), cents: 980, feeCents: 20 }], []);
+  const { fee, feeBase, realized } = totals([paid], {}, 5);
+  eq([fee, feeBase, realized], [10, 500, -210]);
+  eq([resultText(-210, -0.3), resultText(5, 0.05), resultText(0.2, 0.002), resultText(-1, -0.0001, PRICE)], ["30 % Verlust", "5 % Gewinn", "Weder Gewinn noch Verlust", "unter 0,1 % günstiger"]);
 });
 await test("Preisänderung und Inventarwert im Verlauf", () => {
   eq(changeOf({ d: [10, 20, 30], c: [100, 200, 300] }, 10, 30), { before: 200, current: 300, diff: 100, ratio: 0.5 });

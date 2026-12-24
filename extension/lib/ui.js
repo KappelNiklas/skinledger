@@ -11,8 +11,9 @@ export const money = (cents, currency) => new Intl.NumberFormat("de-DE", { style
 export const num = (n) => n.toLocaleString("de-DE");
 export const formatDay = (date) => dayFmt.format(date);
 export const signed = (cents) => (Math.round(cents) > 0 ? "+" : "") + eur(cents);
-export const percent = (ratio) =>
-  `${ratio > 0 ? "+" : ""}${(ratio * 100).toLocaleString("de-DE", { maximumFractionDigits: Math.abs(ratio) < 0.1 ? 1 : 0 })} %`;
+/** Anteil ohne Vorzeichen, kleine mit einer Nachkommastelle. */
+export const shareText = (ratio) => (ratio > 0 && ratio < 0.0005 ? "unter 0,1 %"
+  : `${(ratio * 100).toLocaleString("de-DE", { maximumFractionDigits: Math.abs(ratio) < 0.1 ? 1 : 0 })} %`);
 
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -38,13 +39,13 @@ export function tile([label, value, note]) {
   return el("div", {}, el("dt", { textContent: label }), dd);
 }
 
-/** Änderung mit Pfeil, damit die Richtung nicht nur an der Farbe hängt. Ohne `ratio` nur der Betrag. */
-export function delta(diff, ratio, { chip = false } = {}) {
+/** Änderung mit Pfeil, damit die Richtung nicht nur an der Farbe hängt. */
+export function delta(diff, { chip = false } = {}) {
   const dir = Math.round(diff) > 0 ? "up" : Math.round(diff) < 0 ? "down" : "flat";
   const arrow = { up: "▲", down: "▼", flat: "■" }[dir];
   return el("span", { className: `delta ${dir}${chip ? " chip" : ""}` },
     el("span", { className: "arrow", textContent: arrow, ariaHidden: "true" }),
-    ratio === null ? signed(diff) : `${signed(diff)} (${percent(ratio)})`);
+    signed(diff));
 }
 
 /** "AK-47 | Redline (Field-Tested)" -> Waffe, Name und Zustand für getrennte Zeilen. */

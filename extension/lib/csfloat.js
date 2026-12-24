@@ -106,12 +106,17 @@ export function saleProceeds(transactions) {
     .map((tx) => [tx.details.contract_id, Number(tx.balance_offset)]));
 }
 
-/** Verkäufe netto. Ohne passende Gutschrift bleibt der Verkaufspreis stehen und `gross` ist gesetzt. */
+/** Verkaufsgebühr von CSFloat, Anteil am Verkaufspreis. */
+export const SALE_FEE = 0.02;
+
+/** Verkäufe netto. Ohne passende Gutschrift wird die Gebühr geschätzt und `gross` ist gesetzt. */
 export function applySaleProceeds(sales, proceeds) {
   return sales.map((sale) => {
+    if (sale.cents === null) return { ...sale, gross: true };
     const net = proceeds[sale.contractId];
-    if (!(net > 0) || sale.cents === null || net > sale.cents) return { ...sale, gross: true };
-    return { ...sale, cents: net, feeCents: sale.cents - net };
+    if (net > 0 && net <= sale.cents) return { ...sale, cents: net, feeCents: sale.cents - net };
+    const feeCents = Math.round(sale.cents * SALE_FEE);
+    return { ...sale, cents: sale.cents - feeCents, feeCents, gross: true };
   });
 }
 

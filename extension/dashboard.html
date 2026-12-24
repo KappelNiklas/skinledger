@@ -50,20 +50,16 @@
       </div>
     </div>
 
-    <div class="columns">
-      <section class="feature">
-        <p class="label">Eigenes Geld für CS</p>
+    <section class="feature result">
+      <div class="result-total">
+        <h3>Eigenes Geld für CS</h3>
         <p class="hero" id="total"></p>
-        <table id="origin"></table>
+        <p class="result-word" id="total-word"></p>
         <p class="sub">Käufe, die du mit Verkaufserlösen bezahlt hast, zählen hier nicht nochmal.</p>
-      </section>
-      <section>
         <dl class="tiles" id="tiles"></dl>
-        <h3>Alle Käufe nach Quelle</h3>
-        <div id="split" role="img"></div>
-        <ul class="legend stacked" id="split-legend"></ul>
-      </section>
-    </div>
+      </div>
+      <ul class="result-parts" id="origin"></ul>
+    </section>
 
     <section>
       <div class="section-head">
@@ -87,7 +83,7 @@
         </div>
       </div>
       <div class="row">
-        <input id="search" type="search" placeholder="Artikel suchen" aria-label="Artikel suchen">
+        <div class="search-field"><input id="search" type="search" placeholder="Einträge durchsuchen" aria-label="Einträge durchsuchen" autocomplete="off" spellcheck="false"></div>
         <select id="source" aria-label="Quelle"></select>
         <select id="sort" aria-label="Sortierung">
           <option value="date">Neueste zuerst</option>
@@ -138,7 +134,7 @@
     <div class="view" id="inventory-content">
       <section class="feature">
         <div class="section-head">
-          <p class="label" id="inventory-label"></p>
+          <h3 id="inventory-label"></h3>
           <fieldset class="segmented" id="inventory-modes">
             <legend class="sr">Was die Linie zeigt</legend>
             <label><input type="radio" name="inventory-mode" value="real"><span>Wie es war</span></label>
@@ -154,9 +150,9 @@
         <details><summary>Als Tabelle anzeigen</summary><div class="scroll numbers" id="inventory-table"></div></details>
       </section>
 
-      <dl class="tiles boxed" id="inventory-tiles"></dl>
+      <section class="result" id="inventory-result" aria-label="Ergebnis seit Kauf"></section>
 
-      <div class="columns even">
+      <div class="columns even" id="movers">
         <section><h3>Am stärksten gestiegen</h3><ul class="movers" id="winners"></ul></section>
         <section><h3>Am stärksten gefallen</h3><ul class="movers" id="losers"></ul></section>
       </div>
@@ -168,7 +164,7 @@
         <h2 id="past-title" aria-live="polite"></h2>
         <label class="day-field">Tag <input type="date" id="past-day"></label>
       </div>
-      <dl class="tiles boxed" id="past-tiles"></dl>
+      <section class="result" id="past-result" aria-label="Wert an diesem Tag"></section>
       <ul class="notes" id="past-notes"></ul>
       <ul class="cards" id="past-list"></ul>
       <button type="button" id="past-more" class="quiet more" hidden>Mehr anzeigen</button>
@@ -196,7 +192,7 @@
         <option value="name">Name</option>
       </select>
     </div>
-    <dl class="tiles boxed" id="skin-totals"></dl>
+    <section class="feature result" id="skin-totals" aria-label="Dein Ergebnis"></section>
     <div class="found-head">
       <p class="found" id="skin-found" role="status"></p>
       <p class="sub" id="skin-summary"></p>
@@ -219,6 +215,7 @@
       <p id="skin-status"></p>
     </div>
   </div>
+  <ul class="result-parts" id="skin-result"></ul>
   <dl class="tiles boxed" id="skin-facts"></dl>
   <div class="section-head">
     <p id="skin-delta"></p>
@@ -243,25 +240,33 @@
   <button type="button" id="settings-close" class="quiet" aria-label="Schließen">✕</button>
   <form method="dialog">
     <h2 id="settings-title">Einstellungen</h2>
-    <label for="key">CSFloat-API-Key</label>
-    <input id="key" type="password" autocomplete="off" spellcheck="false" autofocus>
-    <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er bleibt in diesem Browser und geht nur an csfloat.com.</p>
-    <div class="row">
-      <button value="save">Key speichern</button>
-      <button value="cancel" class="quiet" formnovalidate>Abbrechen</button>
-    </div>
-    <hr>
-    <fieldset id="accent"><legend>Farbe</legend></fieldset>
-    <p class="hint">Gilt sofort, ohne Speichern. Fuchsia ist der Standard. Zu helle oder dunkle eigene Farben werden lesbar gemacht.</p>
-    <hr>
-    <label class="switch">Weihnachten <input type="checkbox" role="switch" id="christmas"></label>
-    <p class="hint">Schnee, Musik und Rot-Grün. Deine Farbe oben kommt zurück, wenn du es ausschaltest.</p>
-    <p class="hint" id="christmas-calm" hidden>Es schneit nicht, weil in deinem System Animationen ausgeschaltet sind.</p>
-    <label id="christmas-sound" hidden>Lautstärke <input type="range" id="christmas-volume" min="0" max="100"></label>
-    <hr>
-    <p class="hint">„Aktualisieren“ lädt nur, was neu dazugekommen ist. Fehlt etwas, lade die Käufe und Verkäufe noch einmal ganz. Der <a href="test.html">Datentest</a> zeigt, was jede Quelle liefert.</p>
-    <button type="button" id="reload-all" class="quiet">Käufe und Verkäufe neu laden</button>
-    <button type="button" id="wipe" class="quiet">Gespeicherte Daten und Key löschen</button>
+    <section>
+      <h3><label for="key">CSFloat-API-Key</label></h3>
+      <input id="key" type="password" autocomplete="off" spellcheck="false" autofocus>
+      <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er bleibt in diesem Browser und geht nur an csfloat.com.</p>
+      <div class="row">
+        <button value="save">Key speichern</button>
+        <button value="cancel" class="quiet" formnovalidate>Abbrechen</button>
+      </div>
+    </section>
+    <section>
+      <fieldset id="accent"><legend>Farbe</legend></fieldset>
+      <p class="hint">Gilt sofort, ohne Speichern. Fuchsia ist der Standard. Zu helle oder dunkle eigene Farben werden lesbar gemacht.</p>
+    </section>
+    <section>
+      <label class="switch">Weihnachten <input type="checkbox" role="switch" id="christmas"></label>
+      <p class="hint">Schnee, Musik und Rot-Grün. Deine Farbe oben kommt zurück, wenn du es ausschaltest.</p>
+      <p class="hint" id="christmas-calm" hidden>Es schneit nicht, weil in deinem System Animationen ausgeschaltet sind.</p>
+      <label id="christmas-sound" hidden>Lautstärke <input type="range" id="christmas-volume" min="0" max="100"></label>
+    </section>
+    <section>
+      <h3>Daten</h3>
+      <p class="hint">„Aktualisieren“ lädt nur, was neu dazugekommen ist. Fehlt etwas, lade die Käufe und Verkäufe noch einmal ganz. Der <a href="test.html">Datentest</a> zeigt, was jede Quelle liefert.</p>
+      <div class="row">
+        <button type="button" id="reload-all" class="quiet">Käufe und Verkäufe neu laden</button>
+        <button type="button" id="wipe" class="quiet danger">Gespeicherte Daten und Key löschen</button>
+      </div>
+    </section>
   </form>
 </dialog>
 </body>

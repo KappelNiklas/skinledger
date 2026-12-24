@@ -1,8 +1,10 @@
 import { SOURCES, analyze, toCsv } from "./lib/ledger.js";
 import { drawChart } from "./lib/chart.js";
+import { SALE_FEE } from "./lib/csfloat.js";
+import { bar, barPart } from "./lib/result.js";
 import { lookFinder, shopItem, symbolOf } from "./lib/item-look.js";
 import { searcher } from "./lib/search.js";
-import { $, el, eur, eurAxis, formatDay, itemImage, money, num, radioGroup, showTooltip, splitName, swatch, tableParts, textRow } from "./lib/ui.js";
+import { $, el, eur, eurAxis, formatDay, itemImage, money, num, radioGroup, shareText, showTooltip, splitName, swatch, tableParts, textRow } from "./lib/ui.js";
 
 const NAMES = Object.fromEntries(SOURCES.map((s) => [s.id, s.name]));
 const KIND = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung" };
@@ -26,39 +28,45 @@ function renderPeriods() {
   $("period").replaceChildren(...options.map(([value, textContent]) => el("option", { value, textContent, selected: value === view.period })));
 }
 
+/** Quelle mit eigenem Geld und Käufen. Was nicht aus eigenem Geld kam, haben Verkaufserlöse bezahlt. */
+function sourceRow(a, { id, name }, scale, known, note) {
+  const [spent, own] = [Math.round(a.spent[id]), Math.round(a.own[id])];
+  const total = sum(a.spent);
+  const part = Math.min(spent, Math.max(0, own));
+  const reused = spent - part;
+  const row = el("li", {},
+    el("div", { className: "result-line" },
+      el("h4", {}, name, el("small", { textContent: spent > 0 ? `${shareText(spent / total)} aller Käufe` : "keine Käufe" })),
+      el("p", { className: "result-gain" }, el("b", { textContent: known ? eur(own) : "?" }), el("small", {}, ...(known && part ? [el("i", { className: "own" })] : []), "eigenes Geld"))),
+    ...(spent > 0 ? [
+      bar(known ? [...(part ? [barPart("own", part, scale)] : []), ...(reused ? [barPart("reused", reused, scale)] : [])] : [barPart("reused", spent, scale)]),
+      el("div", { className: "result-line" },
+        el("span", {}, "Käufe ", el("b", { textContent: eur(spent) })),
+        ...(known && reused ? [el("span", {}, el("i"), "aus Verkaufserlösen bezahlt ", el("b", { textContent: eur(reused) }))] : [])),
+    ] : []),
+    ...(note ? [el("p", { className: "sub", textContent: note })] : []));
+  row.style.setProperty("--source", `var(--${id})`);
+  return row;
+}
+
 function renderFigures(a) {
   $("total").textContent = eur(a.totalOwn);
-  const minus = (id) => (Math.round(a.earned[id]) ? `Käufe ${eur(a.spent[id])} minus Verkäufe ${eur(a.earned[id])}` : `Käufe ${eur(a.spent[id])}`);
+  $("total-word").textContent = `${eur(a.totalOwn / a.months)} pro Monat`;
   const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
   const moves = [count(a.deposits, "Einzahlung", "Einzahlungen"), ...(a.withdrawals ? [`abzüglich ${count(a.withdrawals, "Auszahlung", "Auszahlungen")}`] : [])].join(" ");
   const known = Boolean(state.ledger.csfloat?.cash);
-  const how = { market: minus("market"), shop: minus("shop"), csfloat: known ? `${moves}, ohne Einzahlungsgebühren` : "Einzahlungen noch nicht geladen, fehlen in der Summe" };
-  $("origin").replaceChildren(el("tbody", {}, ...SOURCES.map((s) => el("tr", {},
-    el("td", {}, s.name, el("small", { textContent: how[s.id] })),
-    el("td", { textContent: s.id === "csfloat" && !known ? "?" : eur(a.own[s.id]) })))));
+  const how = {
+    market: a.earned.market > a.spent.market ? `Deine Verkäufe brachten nach Gebühren ${eur(a.earned.market)}, mehr als die Käufe kosteten.` : "",
+    csfloat: known ? `${moves}, ohne Einzahlungsgebühren.` : "Einzahlungen noch nicht geladen, sie fehlen in der Summe.",
+  };
+  const scale = Math.max(1, ...SOURCES.map((s) => a.spent[s.id]));
+  $("origin").replaceChildren(...SOURCES.map((s) => sourceRow(a, s, scale, s.id !== "csfloat" || known, how[s.id])));
   const tiles = [
-    ["Eigenes Geld pro Monat", eur(a.totalOwn / a.months)],
     [`Alle Käufe zusammen (${num(a.purchases)})`, eur(a.totalSpent)],
   ];
   if (state.mode === "both") tiles.push([`Alle Verkäufe nach Gebühren (${num(a.sales)})`, eur(a.totalEarned)]);
   $("tiles").replaceChildren(...tiles.map(([label, value]) =>
     el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: value }))));
-}
-
-function renderSplit(a) {
-  const total = SOURCES.reduce((t, s) => t + Math.max(0, a.spent[s.id]), 0);
-  const share = (s) => (total ? Math.max(0, a.spent[s.id]) / total : 0);
-  const percent = (s) => `${Math.round(share(s) * 100)} %`;
-  $("split").replaceChildren(...SOURCES.filter((s) => share(s) > 0).map((s) => {
-    const part = el("div", { textContent: share(s) >= 0.14 ? percent(s) : "", title: `${s.name}: ${eur(a.spent[s.id])}, ${percent(s)}` });
-    part.style.flex = `${share(s)} 1 0`;
-    part.style.background = `var(--${s.id})`;
-    return part;
-  }));
-  $("split").hidden = !total;
-  $("split").setAttribute("aria-label", SOURCES.map((s) => `${s.name} ${eur(a.spent[s.id])}, ${percent(s)}`).join("; "));
-  $("split-legend").replaceChildren(...SOURCES.map((s) =>
-    el("li", {}, swatch(s.id), s.name, el("b", { textContent: eur(a.spent[s.id]) }))));
 }
 
 function hover(bucket, x, y) {
@@ -108,8 +116,8 @@ function entryRow(e) {
   return el("tr", {},
     el("td", { textContent: formatDay(e.date) }),
     el("td", { className: "wrap" }, el("span", { className: "entry" }, entryImage(e, 128), el("span", { textContent: e.name }))),
-    el("td", { textContent: NAMES[e.source] }),
-    el("td", { textContent: KIND[e.kind] }),
+    el("td", {}, swatch(e.source), NAMES[e.source]),
+    el("td", {}, el("span", { textContent: KIND_ARROW[e.kind], ariaHidden: "true" }), ` ${KIND[e.kind]}`),
     el("td", { textContent: amountText(e) }, ...originalAmount(e)));
 }
 
@@ -166,7 +174,7 @@ function renderNotes() {
   if (lost) notes.push(`${num(lost)} CSFloat-Einzahlungen fehlen, weil Datum oder Euro-Kurs unklar ist.`);
   if (float?.unknownTypes?.length) notes.push(`Unbekannte CSFloat-Buchungen, nicht eingerechnet: ${float.unknownTypes.join(", ")}.`);
   const gross = state.entries.filter((e) => e.gross).length;
-  if (gross) notes.push(`Bei ${num(gross)} CSFloat-Verkäufen fehlt die Gebühr, dort zählt der volle Verkaufspreis.`);
+  if (gross) notes.push(`Bei ${num(gross)} CSFloat-Verkäufen fehlt die Gutschrift, dort sind ${shareText(SALE_FEE)} Gebühr geschätzt.`);
   const taxed = state.entries.filter((e) => e.taxed).length;
   if (taxed) notes.push(`Bei ${num(taxed)} Marktkäufen weist Steam eine Steuer gesondert aus. Sie ist mitgezählt.`);
   $("notes").replaceChildren(...notes.map((textContent) => el("li", { textContent })));
@@ -179,7 +187,6 @@ export function renderSpending() {
   findLook = collectLooks();
   const a = current();
   renderFigures(a);
-  renderSplit(a);
   renderChart(a);
   renderList(a);
   renderNotes();

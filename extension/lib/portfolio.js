@@ -76,15 +76,22 @@ export function changeOf(series, days, now = today()) {
   return { before, current, diff: current - before, ratio: before ? current / before - 1 : 0 };
 }
 
-/** Gewinn aus Verkäufen und auf dem Papier, jeweils nur wo der Kaufpreis bekannt ist. */
+/**
+ * Gewinn aus Verkäufen und auf dem Papier, jeweils nur wo der Kaufpreis bekannt ist. `fee` ist
+ * die schon abgezogene CSFloat-Gebühr, `feeBase` der Verkaufspreis, auf den sie anfiel.
+ */
 export function totals(skins, prices, now = today()) {
-  const sum = { realized: 0, realizedCost: 0, sold: 0, open: 0, openCost: 0, held: 0 };
+  const sum = { realized: 0, realizedCost: 0, sold: 0, open: 0, openCost: 0, held: 0, fee: 0, feeBase: 0 };
   for (const l of skins.flatMap((s) => s.lots)) {
     if (l.paid === null) continue;
     if (l.status === "sold") {
       sum.sold += l.count;
       sum.realizedCost += l.paid * l.count;
       sum.realized += (l.soldFor - l.paid) * l.count;
+      for (const e of l.sales.filter((s) => s.feeCents)) {
+        sum.fee += (e.eur * e.feeCents) / e.cents;
+        sum.feeBase += (e.eur * (e.cents + e.feeCents)) / e.cents;
+      }
     } else if (l.status === "owned") {
       const price = priceAt(prices[l.skin.name], now);
       if (price === null) continue;

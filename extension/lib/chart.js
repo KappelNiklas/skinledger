@@ -236,9 +236,9 @@ export function drawLine(host, { points, markers = [], reference, picked, format
 }
 
 /** Kleiner Verlauf für die Karten, ohne Achsen. Die Zahlen stehen daneben. */
-export function sparkline(values, dir) {
+export function sparkline(values) {
   const [w, h, pad] = [240, 48, 3];
-  const root = svg("svg", { class: `spark ${dir}`, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none", "aria-hidden": "true" });
+  const root = svg("svg", { class: "spark", viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none", "aria-hidden": "true" });
   if (values.length < 2) return root;
   const [min, max] = [Math.min(...values), Math.max(...values)];
   const x = (i) => (i / (values.length - 1)) * w;

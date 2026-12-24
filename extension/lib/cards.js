@@ -1,25 +1,29 @@
+import { GAIN, gainBar, resultText } from "./result.js";
 import { delta, el, itemImage, num, splitName } from "./ui.js";
 
 /** Auch wonach es auf der Karte aussieht, soll sich finden lassen, etwa „Kiste“ bei „Glove Case“. */
 export const searchText = (name) => `${name} ${splitName(name).kind}`;
 
 /** Gewinn in Worten, damit er nicht nur an Farbe und Vorzeichen hängt. Der Betrag gilt pro Stück. */
-export function gainText(gain, note = "") {
+export function gainText(gain, { note = "", words = GAIN } = {}) {
   if (!gain) return el("span", { className: "gain flat", textContent: "Kaufpreis unbekannt" });
   const cents = Math.round(gain.diff);
-  const word = cents > 0 ? "Gewinn" : cents < 0 ? "Verlust" : "Ohne Gewinn";
-  return el("span", { className: `gain ${cents > 0 ? "up" : cents < 0 ? "down" : "flat"}` }, el("span", { textContent: word + note }), delta(gain.diff, gain.ratio));
+  return el("span", { className: `gain ${cents > 0 ? "up" : cents < 0 ? "down" : "flat"}` },
+    el("span", { textContent: resultText(cents, gain.ratio, words) + note }), ...(cents ? [delta(cents)] : []));
 }
 
-/** Karte für einen Artikel im Inventar, `pairs` sind [Bezeichnung, Betrag]. */
-export function itemCard({ name, icon, color, count, pairs, footer, onOpen }) {
+/** Schmaler Balken über dem Ergebnis: was von `from` übrig ist oder dazukam. Ohne Vergleich bleibt er leer. */
+export const cardBar = (from, to) => (from === null || to === null ? el("span", { className: "result-bar" }) : gainBar(Math.round(from), Math.round(to)));
+
+/** Karte für einen Artikel im Inventar, `pairs` sind [Bezeichnung, Betrag], `change` ist [vorher, nachher]. */
+export function itemCard({ name, icon, color, count, pairs, change, footer, onOpen }) {
   const { kind, title, detail } = splitName(name);
   const button = el("button", { type: "button", className: "card" },
     itemImage(icon, 256, color),
     ...(count > 1 ? [el("span", { className: "badge", textContent: `${num(count)}×` })] : []),
     el("span", { className: "card-name" }, el("span", { className: "kind", textContent: kind }), el("strong", { textContent: title }), el("span", { className: "kind", textContent: detail || "\u00a0" })),
     el("span", { className: "pairs" }, ...pairs.map(([label, value]) => el("span", {}, el("small", { textContent: label }), " ", el("b", { textContent: value })))),
-    footer);
+    cardBar(...change), footer);
   button.addEventListener("click", onOpen);
   return el("li", {}, button);
 }

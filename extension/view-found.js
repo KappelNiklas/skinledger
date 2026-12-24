@@ -24,7 +24,8 @@ function todayCard({ name, icon, color, count, now }) {
   return itemCard({
     name, icon, color, count, onOpen: () => openSkin(name),
     pairs: [["Pro Stück", price(1)], ["Gesamt", price(count)]],
-    footer: now === null ? el("span", { className: "gain flat", textContent: "\u00a0" }) : gainText(lot ? gainOf(lot, now) : null, count > 1 ? " pro Stück" : ""),
+    change: [lot?.paid ?? null, now],
+    footer: now === null ? el("span", { className: "gain flat", textContent: "\u00a0" }) : gainText(lot ? gainOf(lot, now) : null, { note: count > 1 ? " pro Stück" : "" }),
   });
 }
 
