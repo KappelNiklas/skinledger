@@ -7,6 +7,7 @@ import { SourceError, sleep } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
 import { initSpending, renderSpending } from "./view-spending.js";
 import { initAccentPicker } from "./theme.js";
+import { initChristmas } from "./christmas.js";
 import { initSkins, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
 
 const store = chrome.storage.local;
@@ -271,6 +272,7 @@ $("wipe").addEventListener("click", async () => {
 
 async function start() {
   initAccentPicker();
+  initChristmas();
   [state.outdated, state.blocked] = [await needsReload(), await blockedSites()];
   initSpending(state, () => store.set({ mode: state.mode, entriesView: state.entriesView }));
   initSkins(state, refreshPrice);

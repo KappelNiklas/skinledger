@@ -12,7 +12,7 @@ Zeigt, was du bei Steam und CSFloat für CS ausgegeben hast und wie sich die Pre
 
 Inventar und Skins haben oben eine Suche, die Schreibweise und Reihenfolge nicht genau nimmt („ak47 redline ft“). Im Inventar findet sie auch, was am gewählten früheren Tag da war.
 
-Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig oder frei. Sie bleibt in diesem Browser gespeichert, auch wenn die übrigen Daten gelöscht werden.
+Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig oder frei. Sie bleibt in diesem Browser gespeichert, auch wenn die übrigen Daten gelöscht werden. Dort gibt es auch einen Weihnachtsmodus mit Schnee, Musik und Rot-Grün.
 
 `test.html` (Link in den Einstellungen) zeigt, was jede Quelle liefert, und prüft, ob der Inventarverlauf zum heutigen Inventar passt.
 

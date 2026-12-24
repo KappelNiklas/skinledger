@@ -90,3 +90,6 @@ export function palette(colors) {
   });
   return Object.fromEntries(Object.keys(STANDARD).map((name) => [name, modes.map((values) => values[name])]));
 }
+
+/** Weihnachten: grüne Flächen und Links, dazu ein roter Schein. Rot und Gold ergänzt `.christmas` in `base.css`. */
+export const CHRISTMAS = { ...palette(["#15713a", "#4fc87e"]), glow: ["#fbe9e8", "#3d1a1e"] };

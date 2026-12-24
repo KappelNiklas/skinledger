@@ -3,14 +3,15 @@
  * dieses Modul deshalb im <head> mit blocking="render": Der Browser zeigt erst etwas, wenn es
  * gelaufen ist. `chrome.storage` antwortet dafür zu spät, die Wahl liegt in `localStorage`.
  */
-import { PRESETS, STANDARD, isHex, palette } from "./lib/accent.js";
+import { CHRISTMAS, PRESETS, STANDARD, isHex, palette } from "./lib/accent.js";
 import { $, el, radioGroup } from "./lib/ui.js";
 
 const KEY = "accent";
 /** Bleibt auch erhalten, während eine fertige Farbe gewählt ist. */
 const OWN_KEY = "accent-own";
+const CHRISTMAS_KEY = "christmas";
 
-function read(key) {
+export function read(key) {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -24,10 +25,20 @@ function current() {
   return PRESETS.find((preset) => preset.id === saved) ?? PRESETS[0];
 }
 
+export const isChristmas = () => read(CHRISTMAS_KEY) === "on";
+
+export function setChristmas(on) {
+  localStorage.setItem(CHRISTMAS_KEY, on ? "on" : "off");
+  apply();
+}
+
 function apply() {
+  const christmas = isChristmas();
+  // Rote Knöpfe und die goldene Linie stehen in den Stylesheets.
+  document.documentElement.classList.toggle("christmas", christmas);
   const { colors } = current();
-  const standard = colors === STANDARD.accent;
-  for (const [name, [light, dark]] of Object.entries(palette(colors))) {
+  const standard = !christmas && colors === STANDARD.accent;
+  for (const [name, [light, dark]] of Object.entries(christmas ? CHRISTMAS : palette(colors))) {
     // Im Standard gelten die Werte aus den Stylesheets.
     document.documentElement.style.setProperty(`--${name}`, standard ? "" : `light-dark(${light}, ${dark})`);
   }

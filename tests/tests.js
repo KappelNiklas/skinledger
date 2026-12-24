@@ -14,7 +14,7 @@ import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib
 import { historyReport, historyShape } from "../extension/lib/history-report.js";
 import { maskText } from "../extension/lib/event-text.js";
 import { lookFinder, shopItem, symbolOf } from "../extension/lib/item-look.js";
-import { PRESETS, STANDARD, contrast, isHex, palette, toHex, toLch } from "../extension/lib/accent.js";
+import { CHRISTMAS, PRESETS, STANDARD, contrast, isHex, palette, toHex, toLch } from "../extension/lib/accent.js";
 
 const lines = [];
 let failed = 0;
@@ -710,6 +710,16 @@ await test("Farbe: jede Wahl bleibt in Hell und Dunkel lesbar", () => {
     }
   }
   eq(problems.slice(0, 8), []);
+});
+await test("Farbe: Weihnachten bleibt lesbar", () => {
+  for (const mode of [0, 1]) {
+    const c = Object.fromEntries(Object.entries(CHRISTMAS).map(([name, values]) => [name, values[mode]]));
+    const spot = mixHex(c.glow, c.card, 0.71);
+    const pairs = [...["card", "bg", "tint"].map((b) => [c.accent, c[b]]), ...["card", "bg", "glow"].map((b) => [c.muted, c[b]]), ["#ffffff", "#c3212f"],
+      ...[GAIN, LOSS].flatMap((s) => [[s[mode], c.card], [s[mode], mixHex(s[mode], spot, 0.13)], [s[mode], mixHex(s[mode], c.card, 0.11)]])];
+    eq(pairs.filter(([a, b]) => contrast(a, b) < 4.5).map((p) => [mode, ...p]), []);
+    eq(contrast(["#8a5a00", "#f2b93b"][mode], c.glow) >= 3, true);
+  }
 });
 await test("Farbe: nur so viel ändern wie nötig", () => {
   // Fertige Farben sind schon lesbar und bleiben genau so.
