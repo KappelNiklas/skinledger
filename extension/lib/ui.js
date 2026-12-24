@@ -51,7 +51,7 @@ export function delta(diff, ratio, { chip = false } = {}) {
 export function splitName(name) {
   const parts = name.split(" | ");
   if (parts.length === 1) {
-    const kind = [[/Capsule/, "Kapsel"], [/Case/, "Kiste"], [/Package/, "Paket"], [/Key$/, "Schlüssel"]].find(([test]) => test.test(name));
+    const kind = [[/Keys?$/, "Schlüssel"], [/Capsule/, "Kapsel"], [/Case/, "Kiste"], [/Package/, "Paket"]].find(([test]) => test.test(name));
     return { kind: kind?.[1] ?? "Artikel", title: name, detail: "" };
   }
   const [kind, title, ...rest] = parts;
@@ -59,14 +59,38 @@ export function splitName(name) {
   return { kind, title: wear ? wear[1] : title, detail: [wear?.[2], ...rest].filter(Boolean).join(", ") };
 }
 
-/** Bild mit einem Schein in der Farbe der Seltenheit. */
-export function itemImage(icon, size, color) {
+const SYMBOLS = {
+  key: "M11 11.5 20 2.5M16 6.5l3 3M12.5 15.5a5 5 0 1 1-10 0 5 5 0 0 1 10 0z",
+  pass: "M3 6.5h18v3.6a2 2 0 0 0 0 3.8v3.6H3v-3.6a2 2 0 0 0 0-3.8zM14.5 7v1.5M14.5 11.2v1.6M14.5 15.5V17",
+  token: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7.8l1.3 2.7 2.9.4-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.9-.4z",
+  music: "M9 18V5.5l11-2V16M9 18a2.8 2.8 0 1 1-5.6 0A2.8 2.8 0 0 1 9 18zM20 16a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 0 1 5.6 0z",
+  tag: "M3.5 3.5h8l9 9-8 8-9-9zM8 8h.01",
+  box: "M3.5 8.5h17V19h-17zM3.5 8.5 6 4.5h12l2.5 4M10 12.5h4",
+  sticker: "M4 4h16v10l-6 6H4zM20 14h-6v6",
+  item: "M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4zM4 7.4l8 4.6 8-4.6M12 12v9.2",
+};
+
+/** Schlichtes Zeichen für Artikel ohne Bild. */
+function symbol(kind) {
+  const make = (tag, attributes, ...children) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    node.append(...children);
+    return node;
+  };
+  return make("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, make("path", { d: SYMBOLS[kind] }));
+}
+
+/** Bild mit einem Schein in der Farbe der Seltenheit. `kind` nennt das Symbol, falls es kein Bild gibt. */
+export function itemImage(icon, size, color, kind) {
   const box = el("span", { className: "item-image" });
   if (color) box.style.setProperty("--rarity", `#${color}`);
   if (icon) {
     const img = el("img", { alt: "", loading: "lazy", decoding: "async", src: `https://community.akamai.steamstatic.com/economy/image/${icon}/${size}fx${size}f` });
-    img.addEventListener("error", () => img.remove());
+    img.addEventListener("error", () => img.replaceWith(...(kind ? [symbol(kind)] : [])));
     box.append(img);
+  } else if (kind) {
+    box.append(symbol(kind));
   }
   return box;
 }

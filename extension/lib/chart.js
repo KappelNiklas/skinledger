@@ -38,6 +38,11 @@ function interactive(root, count, indexAt, onSelect, onPick) {
   };
   root.addEventListener("pointermove", (e) => select(indexAt(e.clientX - root.getBoundingClientRect().left)));
   root.addEventListener("pointerleave", () => select(-1));
+  // Nach Tastaturnutzung bliebe der Fokusrahmen sonst auch beim Klicken stehen.
+  root.addEventListener("pointerdown", (e) => {
+    root.blur();
+    select(indexAt(e.clientX - root.getBoundingClientRect().left));
+  });
   root.addEventListener("focus", () => root.matches(":focus-visible") && select(count - 1));
   root.addEventListener("blur", () => select(-1));
   if (onPick) {

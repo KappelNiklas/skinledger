@@ -80,7 +80,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .hero { font-family: var(--display); font-size: clamp(44px, 6.4vw, 76px); font-weight: 700; line-height: 1; letter-spacing: -.02em; }
 .hero-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
 .hero-row > :last-child { color: var(--muted); }
-.feature { background: radial-gradient(120% 150% at 0 0, color-mix(in srgb, var(--accent) 13%, var(--card)), var(--card) 58%); }
+.feature { background: radial-gradient(120% 150% at 0 0, var(--glow, color-mix(in srgb, var(--accent) 13%, var(--card))), var(--card) 58%); }
 .tiles { display: flex; flex-wrap: wrap; gap: 18px 40px; }
 .tiles:empty { display: none; }
 .tiles dt { font-size: 15px; }
@@ -115,7 +115,9 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .legend i.paid { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed var(--muted); vertical-align: middle; }
 
 /* Diagramme */
-.chart svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+.chart svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* Um angeklickte SVGs zieht Chromium sonst einen eigenen, im Dunkeln weißen Rahmen. */
+.chart svg:focus:not(:focus-visible) { outline: none; }
 .chart svg:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .chart text { fill: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .chart .cap { fill: var(--text); font-weight: 600; }
@@ -134,7 +136,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 
 /* Tabellen */
 .wrap { white-space: normal; overflow-wrap: anywhere; min-width: 170px; }
-#list td { padding-top: 11px; padding-bottom: 11px; }
+#list td { height: 63px; padding-top: 7px; padding-bottom: 7px; vertical-align: middle; }
 #list tbody tr:hover { background: var(--raised); }
 #list td:nth-child(2) { font-weight: 500; }
 #list td:nth-child(3), #list td:nth-child(4) { white-space: nowrap; color: var(--muted); }
@@ -154,6 +156,46 @@ button.mover:hover:not(:disabled) { background: none; }
 .mover:hover .name { color: var(--accent); }
 .mover .item-image { width: 78px; height: 58px; border-radius: 10px; padding: 2px; }
 .name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; line-height: 1.35; }
+
+/* Einträge als Liste und als Kacheln */
+.item-image svg { width: 44%; max-width: 50px; max-height: 58%; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#entries-views { background: var(--raised); }
+#list-box { overflow-x: visible; }
+#list small { line-height: 1.3; }
+.entry { display: flex; align-items: center; gap: 14px; }
+.entry > :last-child { min-width: 0; }
+.entry .item-image { flex: none; width: 62px; height: 48px; padding: 2px; border-radius: 9px; }
+#list-cards { grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); }
+#list-cards .card { grid-template-rows: auto 1fr auto auto; }
+#list-cards .item-image { height: 138px; }
+.card .badge.trade { left: auto; right: 11px; }
+.badge.sale { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.entry-amount { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; padding: 0 18px 13px; font-variant-numeric: tabular-nums; }
+.entry-amount b { font-size: 19px; font-weight: 600; }
+.entry-origin { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; padding: 10px 16px; font-size: 14px; color: var(--muted); background: var(--raised); }
+.entry-origin i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 3px; }
+@media (max-width: 760px) {
+  /* Fünf Spalten sind zu breit: Datum, Quelle und Art rücken unter den Namen. */
+  #list, #list tbody { display: block; }
+  #list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #list tr { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-content: center; min-height: 76px; padding: 10px 0 10px 74px; border-bottom: 1px solid var(--line); }
+  #list td { height: auto; padding: 0; border: 0; font-size: 14px; }
+  #list td:first-child { color: var(--muted); }
+  #list td:nth-child(2) { grid-area: 1 / 1 / 2 / 4; min-width: 0; padding-right: 12px; font-size: 15px; line-height: 1.35; }
+  #list td:nth-child(3), #list td:nth-child(4) { grid-row: 2; }
+  #list td:nth-child(3)::before, #list td:nth-child(4)::before { content: "·"; margin: 0 5px; }
+  #list td:nth-child(4) { grid-column: 3 / 5; }
+  #list td:last-child { grid-area: 1 / 4; font-size: 15px; }
+  #list td:first-child { grid-area: 2 / 1; }
+  .entry .item-image { position: absolute; left: 0; top: 50%; translate: 0 -50%; }
+  #list-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr)); gap: 12px; }
+  #list-cards .item-image { height: 124px; padding-top: 26px; }
+  #list-cards .badge { top: 8px; left: 8px; padding: 1px 8px; font-size: 13px; }
+  #list-cards .badge.trade { left: auto; right: 8px; }
+  #list-cards .card-name, .entry-amount, .entry-origin { padding-left: 13px; padding-right: 13px; }
+  #list-cards .card-name strong { font-size: 19px; }
+  .entry-amount, .entry-origin { display: grid; }
+}
 
 /* Skin-Karten */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 18px; }
@@ -188,6 +230,47 @@ button.card:hover:not(:disabled) { background: var(--card); border-color: var(--
 .day-field input { flex: none; width: auto; color: var(--text); background: var(--card); }
 .pickable { cursor: pointer; }
 
+/* Suche in Inventar und Skins */
+/* Mit wenigen Treffern verschwindet die Bildlaufleiste. Die Seite soll dabei nicht wandern. */
+html { scrollbar-gutter: stable; }
+.search-field, .nothing { --glass: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 5 5'/%3E%3C/svg%3E"); }
+.search-field::before, .nothing::before { content: ""; width: 22px; height: 22px; background: var(--muted); mask: var(--glass) center / contain no-repeat; }
+.finder { display: flex; flex-wrap: wrap; gap: 12px; }
+.search-field { position: relative; flex: 1 1 280px; max-width: 640px; }
+.search-field::before { position: absolute; left: 16px; top: 14px; pointer-events: none; transition: background .15s; }
+.search-field:focus-within::before { background: var(--accent); }
+.search-field input { display: block; width: 100%; height: 50px; padding: 0 8px 0 50px; border-radius: 14px; font-size: 17px; transition: border-color .15s; }
+.search-field input:hover { border-color: var(--muted); }
+.search-field input::placeholder { color: var(--muted); opacity: 1; }
+.search-field input::-webkit-search-cancel-button { appearance: none; width: 36px; height: 36px; margin: 0; cursor: pointer; opacity: 1; pointer-events: auto; background: var(--muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='m5 5 14 14M19 5 5 19'/%3E%3C/svg%3E") center / 15px no-repeat; }
+.search-field input::-webkit-search-cancel-button:hover { background: var(--text); }
+.finder select { border-radius: 14px; }
+.away { visibility: hidden; }
+#found-scopes b { font-weight: 600; margin-left: 5px; font-variant-numeric: tabular-nums; }
+.found-head { display: grid; gap: 4px; }
+.found-head .section-head { min-height: 44px; }
+.found-head h2 { font-size: 27px; }
+.found { font-weight: 500; }
+.nothing { display: grid; justify-items: center; gap: 8px; padding: 44px 26px 48px; text-align: center; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow-wrap: anywhere; }
+.nothing::before { width: 40px; height: 40px; margin-bottom: 6px; background: var(--accent); }
+.nothing p { max-width: 52ch; color: var(--muted); }
+.nothing .row { justify-content: center; margin-top: 10px; }
+#found-list { grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); }
+#found-list .item-image { height: 138px; }
+@media (max-width: 760px) {
+  .page-head:has(+ .finder) .segmented { flex: 1 1 100%; }
+  .page-head:has(+ .finder) .segmented label { flex: 1 0 auto; text-align: center; }
+  #view-skins .page-head .segmented label { flex-basis: 40%; }
+  .finder select { flex: 1; min-height: 46px; }
+  .found-head h2 { font-size: 23px; }
+  .nothing { padding: 30px 17px 34px; }
+  #found-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 12px; }
+  #found-list .card-name, #found-list .pairs, #found-list .gain { padding-left: 13px; padding-right: 13px; }
+  #found-list .pairs { display: grid; gap: 2px; }
+  #found-list .pairs, #past-list .pairs { justify-content: stretch; }
+  #found-list .pairs > span { display: flex; justify-content: space-between; align-items: baseline; }
+}
+
 /* Dialoge */
 dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 26px; }
 dialog::backdrop { background: rgb(8 4 12 / .66); }
@@ -202,10 +285,25 @@ dialog input:not([type=radio]) { width: 100%; flex: none; }
 .skin-head h2 { font-size: 32px; overflow-wrap: anywhere; }
 .skin-head > :last-child { padding-right: 44px; min-width: 0; }
 #skin-status { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
-#skin-close { position: absolute; top: 18px; right: 18px; padding: 6px 13px; z-index: 1; background: var(--card); }
+#skin-close, #settings-close { position: absolute; top: 18px; right: 18px; padding: 6px 13px; z-index: 1; background: var(--card); }
 #skin-facts > div { min-width: min-content; flex-basis: 130px; background: var(--raised); padding: 14px 20px; }
 #skin-delta { color: var(--muted); }
 #skin .segmented { background: var(--raised); }
+#accent { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+#accent legend { padding: 0 0 8px; font-weight: 600; }
+.swatch { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background .15s; }
+.swatch:hover { background: var(--hover); }
+.swatch [type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.swatch i, #accent-own { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+/* Ausgewählt: Rahmen und Haken, damit es nicht nur an der Farbe hängt. */
+.swatch:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.swatch:has(:checked)::before { content: ""; position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); }
+.swatch:has(:checked)::after { content: ""; position: absolute; top: -3px; right: -1px; width: 5px; height: 9px; border: solid var(--on-accent); border-width: 0 2px 2px 0; rotate: 45deg; }
+.swatch:has([type=radio]:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+#accent-own { position: relative; appearance: none; padding: 0; border: 0; background: none; cursor: pointer; }
+#accent-own::-webkit-color-swatch-wrapper { padding: 0; }
+#accent-own::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); border-radius: 50%; }
+#accent-own.unset::-webkit-color-swatch { border: 0; background-image: conic-gradient(#f0476b, #f2b93b, #4cc77a, #3fc8e4, #6d6cf0, #d24be0, #f0476b); }
 hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 
 @media (max-width: 1020px) {
@@ -247,5 +345,8 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
   .skin-head .item-image { height: 150px; }
   .skin-head > :last-child { padding-right: 0; }
   .skin-head h2 { font-size: 26px; }
+}
+@media (max-width: 500px) {
+  .swatch { flex-direction: column; gap: 5px; padding: 10px 4px 7px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

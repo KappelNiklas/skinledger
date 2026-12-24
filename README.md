@@ -6,9 +6,13 @@ Created in [T3 Code](https://t3.codes).
 
 Zeigt, was du bei Steam und CSFloat für CS ausgegeben hast und wie sich die Preise deiner Skins entwickeln. Browser-Erweiterung für Brave, Chrome und Edge. Sie liest nur, alles bleibt lokal.
 
-- **Ausgaben**: eingesetztes eigenes Geld, alle Käufe, Verlauf nach Monat oder Jahr, Aufteilung nach Quelle, Verkäufe auf Wunsch, durchsuchbare Liste mit CSV-Export.
+- **Ausgaben**: eingesetztes eigenes Geld, alle Käufe, Verlauf nach Monat oder Jahr, Aufteilung nach Quelle, Verkäufe auf Wunsch. Alle Einträge gibt es als Liste oder als Kacheln, mit Bild, Suche und CSV-Export.
 - **Inventar**: heutiger Wert auf CSFloat, Verlauf über bis zu drei Jahre, Ergebnis seit Kauf, größte Gewinner und Verlierer. Ein Klick ins Diagramm oder ein Datum zeigt, welche Skins an diesem Tag da waren und was sie damals wert waren.
 - **Skins**: jeder gekaufte oder vorhandene Artikel als Karte mit Kaufpreis, Verkaufspreis, heutigem Preis und Gewinn oder Verlust. Ein Klick zeigt den ganzen Preisverlauf mit den eigenen Käufen und Verkäufen.
+
+Inventar und Skins haben oben eine Suche, die Schreibweise und Reihenfolge nicht genau nimmt („ak47 redline ft“). Im Inventar findet sie auch, was am gewählten früheren Tag da war.
+
+Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig oder frei. Sie bleibt in diesem Browser gespeichert, auch wenn die übrigen Daten gelöscht werden.
 
 `test.html` (Link in den Einstellungen) zeigt, was jede Quelle liefert, und prüft, ob der Inventarverlauf zum heutigen Inventar passt.
 

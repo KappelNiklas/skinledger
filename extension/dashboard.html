@@ -7,6 +7,7 @@
 <link rel="icon" href="icon128.png">
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="dashboard.css">
+<script type="module" src="theme.js" blocking="render"></script>
 <script type="module" src="dashboard.js"></script>
 </head>
 <body>
@@ -75,7 +76,14 @@
     <section>
       <div class="section-head">
         <h3>Einträge</h3>
-        <button type="button" id="csv" class="quiet">CSV speichern</button>
+        <div class="filters">
+          <fieldset class="segmented" id="entries-views">
+            <legend class="sr">Darstellung der Einträge</legend>
+            <label><input type="radio" name="entries-view" value="list"><span>Liste</span></label>
+            <label><input type="radio" name="entries-view" value="tiles"><span>Kacheln</span></label>
+          </fieldset>
+          <button type="button" id="csv" class="quiet">CSV speichern</button>
+        </div>
       </div>
       <div class="row">
         <input id="search" type="search" placeholder="Artikel suchen" aria-label="Artikel suchen">
@@ -86,7 +94,8 @@
         </select>
       </div>
       <p class="sub" id="list-summary"></p>
-      <div class="scroll"><table id="list"></table></div>
+      <div class="scroll" id="list-box"><table id="list"></table></div>
+      <ul class="cards" id="list-cards" hidden></ul>
       <button type="button" id="more" class="quiet" hidden>Mehr anzeigen</button>
     </section>
     <ul id="notes" class="notes"></ul>
@@ -95,6 +104,11 @@
   <div class="view" id="view-inventar" hidden>
     <div class="page-head">
       <h2>Inventar</h2>
+      <fieldset class="segmented" id="found-scopes" hidden>
+        <legend class="sr">Welcher Tag</legend>
+        <label><input type="radio" name="found-scope" value="today"><span>Heute <b id="found-today-count"></b></span></label>
+        <label><input type="radio" name="found-scope" value="past"><span><time id="found-day-name"></time> <b id="found-past-count"></b></span></label>
+      </fieldset>
       <fieldset class="segmented" id="inventory-ranges">
         <legend class="sr">Zeitraum</legend>
         <label><input type="radio" name="inventory-range" value="30"><span>1 M</span></label>
@@ -103,6 +117,21 @@
         <label><input type="radio" name="inventory-range" value="365"><span>1 J</span></label>
         <label><input type="radio" name="inventory-range" value="1095"><span>3 J</span></label>
       </fieldset>
+    </div>
+    <div class="finder" id="inventory-finder">
+      <div class="search-field"><input id="inventory-search" type="search" placeholder="Inventar durchsuchen" aria-label="Inventar durchsuchen" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="view" id="inventory-found" hidden>
+      <div class="found-head">
+        <div class="section-head">
+          <h2 id="found-title"></h2>
+          <label class="day-field" id="found-day-field">Tag <input type="date" id="found-day"></label>
+        </div>
+        <p class="found" id="found-summary" role="status"></p>
+      </div>
+      <div class="nothing" id="found-nothing" hidden></div>
+      <ul class="cards" id="found-list"></ul>
+      <button type="button" id="found-more" class="quiet more" hidden>Mehr anzeigen</button>
     </div>
     <section id="inventory-empty" hidden><h3>Inventar noch nicht geladen</h3><p id="inventory-reason"></p></section>
     <div class="view" id="inventory-content">
@@ -156,9 +185,8 @@
         <label><input type="radio" name="skin-status" value="gone"><span>Nicht mehr da</span></label>
       </fieldset>
     </div>
-    <dl class="tiles boxed" id="skin-totals"></dl>
-    <div class="row">
-      <input id="skin-search" type="search" placeholder="Skin suchen" aria-label="Skin suchen">
+    <div class="finder">
+      <div class="search-field"><input id="skin-search" type="search" placeholder="Skins durchsuchen" aria-label="Skins durchsuchen" autocomplete="off" spellcheck="false"></div>
       <select id="skin-sort" aria-label="Sortierung">
         <option value="price">Teuerste zuerst</option>
         <option value="up">Größter Gewinn</option>
@@ -167,7 +195,12 @@
         <option value="name">Name</option>
       </select>
     </div>
-    <p class="sub" id="skin-summary"></p>
+    <dl class="tiles boxed" id="skin-totals"></dl>
+    <div class="found-head">
+      <p class="found" id="skin-found" role="status"></p>
+      <p class="sub" id="skin-summary"></p>
+    </div>
+    <div class="nothing" id="skin-nothing" hidden></div>
     <ul class="cards" id="skin-list"></ul>
     <button type="button" id="skin-more" class="quiet more" hidden>Mehr anzeigen</button>
   </div>
@@ -206,15 +239,19 @@
 </dialog>
 
 <dialog id="settings" aria-labelledby="settings-title">
+  <button type="button" id="settings-close" class="quiet" aria-label="Schließen">✕</button>
   <form method="dialog">
     <h2 id="settings-title">Einstellungen</h2>
     <label for="key">CSFloat-API-Key</label>
-    <input id="key" type="password" autocomplete="off" spellcheck="false">
+    <input id="key" type="password" autocomplete="off" spellcheck="false" autofocus>
     <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er bleibt in diesem Browser und geht nur an csfloat.com.</p>
     <div class="row">
-      <button value="save">Speichern</button>
+      <button value="save">Key speichern</button>
       <button value="cancel" class="quiet" formnovalidate>Abbrechen</button>
     </div>
+    <hr>
+    <fieldset id="accent"><legend>Farbe</legend></fieldset>
+    <p class="hint">Gilt sofort, ohne Speichern. Fuchsia ist der Standard. Zu helle oder dunkle eigene Farben werden lesbar gemacht.</p>
     <hr>
     <p class="hint">„Aktualisieren“ lädt nur, was neu dazugekommen ist. Fehlt etwas, lade die Käufe und Verkäufe noch einmal ganz. Der <a href="test.html">Datentest</a> zeigt, was jede Quelle liefert.</p>
     <button type="button" id="reload-all" class="quiet">Käufe und Verkäufe neu laden</button>

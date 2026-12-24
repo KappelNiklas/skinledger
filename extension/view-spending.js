@@ -1,15 +1,21 @@
 import { SOURCES, analyze, toCsv } from "./lib/ledger.js";
 import { drawChart } from "./lib/chart.js";
-import { $, el, eur, eurAxis, formatDay, money, num, radioGroup, showTooltip, swatch, tableParts, textRow } from "./lib/ui.js";
+import { lookFinder, shopItem, symbolOf } from "./lib/item-look.js";
+import { searcher } from "./lib/search.js";
+import { $, el, eur, eurAxis, formatDay, itemImage, money, num, radioGroup, showTooltip, splitName, swatch, tableParts, textRow } from "./lib/ui.js";
 
 const NAMES = Object.fromEntries(SOURCES.map((s) => [s.id, s.name]));
 const KIND = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung" };
+/** Die Richtung zeigt ein Pfeil, denn Rot und Grün stehen in der App für Verlust und Gewinn. */
+const KIND_ARROW = { purchase: "↓", sale: "↑", refund: "↩" };
 const PAGE = 50;
 const sum = (o) => SOURCES.reduce((total, s) => total + o[s.id], 0);
 
 const view = { period: "all", shown: PAGE, listed: [] };
 let state;
 let setMode;
+let setEntriesView;
+let findLook;
 
 const current = () => analyze(state.entries, view.period, new Date(), state.cash);
 
@@ -78,12 +84,60 @@ function renderChart(a) {
     textRow([b.title, ...SOURCES.map((s) => eur(b.spent[s.id])), eur(sum(b.spent)), ...(both ? [eur(sum(b.earned))] : [])])))));
 }
 
+/** Bilder aus allem, was gespeichert ist. Der Inventarverlauf kennt auch Schlüssel und Pässe. */
+function collectLooks() {
+  const { market, csfloat } = state.ledger;
+  const named = (icons, colors) => Object.entries(icons ?? {}).map(([name, icon]) => ({ name, icon, color: colors?.[name] }));
+  return lookFinder([
+    state.inventory?.items ?? [], state.skins, named(csfloat?.icons, csfloat?.colors), named(market?.icons, market?.colors),
+    Object.entries(state.history?.looks ?? {}).map(([name, look]) => ({ name, ...look })),
+  ]);
+}
+
+const itemOf = (e) => (e.source === "shop" ? shopItem(e.name) : { name: e.name, count: 1 });
+const amountText = (e) => (e.kind === "purchase" ? "" : "+") + eur(e.eur);
+const originalAmount = (e) => (e.currency === "EUR" ? [] : [el("small", { textContent: money(e.cents, e.currency) })]);
+
+function entryImage(e, size) {
+  const { name } = itemOf(e);
+  const look = findLook(name);
+  return itemImage(look?.icon, size, look?.color, symbolOf(name));
+}
+
+function entryRow(e) {
+  return el("tr", {},
+    el("td", { textContent: formatDay(e.date) }),
+    el("td", { className: "wrap" }, el("span", { className: "entry" }, entryImage(e, 128), el("span", { textContent: e.name }))),
+    el("td", { textContent: NAMES[e.source] }),
+    el("td", { textContent: KIND[e.kind] }),
+    el("td", { textContent: amountText(e) }, ...originalAmount(e)));
+}
+
+function entryCard(e) {
+  const { name, count } = itemOf(e);
+  const { kind, title, detail } = splitName(name);
+  return el("li", {}, el("div", { className: "card" },
+    entryImage(e, 256),
+    ...(count > 1 ? [el("span", { className: "badge", textContent: `${num(count)}×` })] : []),
+    el("span", { className: `badge trade ${e.kind}` }, el("span", { textContent: KIND_ARROW[e.kind], ariaHidden: "true" }), ` ${KIND[e.kind]}`),
+    el("span", { className: "card-name" }, el("span", { className: "kind", textContent: kind }), el("strong", { textContent: title }), el("span", { className: "kind", textContent: detail || "\u00a0" })),
+    el("span", { className: "entry-amount" }, el("b", { textContent: amountText(e) }), ...originalAmount(e)),
+    el("span", { className: "entry-origin" }, el("span", { textContent: formatDay(e.date) }), el("span", {}, swatch(e.source), NAMES[e.source]))));
+}
+
+/** Auf schmalen Bildschirmen ordnet CSS die Zellen neu an, ohne Rollen wäre es dann keine Tabelle mehr. */
+function keepTableRoles(table) {
+  const roles = { thead: "rowgroup", tbody: "rowgroup", tr: "row", th: "columnheader", td: "cell" };
+  table.role = "table";
+  for (const [tag, role] of Object.entries(roles)) for (const node of table.querySelectorAll(tag)) node.role = role;
+}
+
 function renderList(a) {
-  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const match = searcher($("search").value);
   const source = $("source").value;
   const visible = a.entries.filter((e) =>
     (state.mode === "both" || e.kind !== "sale") && (!source || e.source === source) &&
-    words.every((w) => e.name.toLowerCase().includes(w)));
+    (!match || match(e.name)));
   visible.sort($("sort").value === "amount" ? (x, y) => y.eur - x.eur : (x, y) => y.time - x.time);
   view.listed = visible;
   const spent = visible.reduce((s, e) => s + (e.kind === "purchase" ? e.eur : e.kind === "refund" ? -e.eur : 0), 0);
@@ -92,16 +146,13 @@ function renderList(a) {
     ? `${num(visible.length)} ${visible.length === 1 ? "Eintrag" : "Einträge"}, Käufe ${eur(spent)}${state.mode === "both" ? `, Verkäufe ${eur(earned)}` : ""}`
     : "Keine Einträge gefunden.";
   $("csv").disabled = !visible.length;
-  $("list").replaceChildren(...(visible.length ? tableParts(["Datum", "Artikel", "Quelle", "Art", "Betrag"], visible.slice(0, view.shown).map((e) => {
-    const amount = el("td", { textContent: (e.kind === "purchase" ? "" : "+") + eur(e.eur) });
-    if (e.currency !== "EUR") amount.append(el("small", { textContent: money(e.cents, e.currency) }));
-    return el("tr", {},
-      el("td", { textContent: formatDay(e.date) }),
-      el("td", { className: "wrap", textContent: e.name }),
-      el("td", { textContent: NAMES[e.source] }),
-      el("td", { textContent: KIND[e.kind] }),
-      amount);
-  })) : []));
+  const tiles = state.entriesView === "tiles";
+  const shown = visible.slice(0, view.shown);
+  $("list-box").hidden = tiles || !shown.length;
+  $("list-cards").hidden = !tiles;
+  $("list").replaceChildren(...(tiles ? [] : tableParts(["Datum", "Artikel", "Quelle", "Art", "Betrag"], shown.map(entryRow))));
+  $("list-cards").replaceChildren(...(tiles ? shown.map(entryCard) : []));
+  if (!tiles) keepTableRoles($("list"));
   $("more").hidden = visible.length <= view.shown;
 }
 
@@ -124,6 +175,8 @@ function renderNotes() {
 export function renderSpending() {
   renderPeriods();
   setMode(state.mode);
+  setEntriesView(state.entriesView);
+  findLook = collectLooks();
   const a = current();
   renderFigures(a);
   renderSplit(a);
@@ -132,7 +185,7 @@ export function renderSpending() {
   renderNotes();
 }
 
-export function initSpending(shared, saveMode) {
+export function initSpending(shared, saveChoice) {
   state = shared;
   $("source").replaceChildren(el("option", { value: "", textContent: "Alle Quellen" }),
     ...SOURCES.map((s) => el("option", { value: s.id, textContent: s.name })));
@@ -140,7 +193,12 @@ export function initSpending(shared, saveMode) {
     state.mode = mode;
     view.shown = PAGE;
     renderSpending();
-    saveMode();
+    saveChoice();
+  });
+  setEntriesView = radioGroup("entries-view", (entriesView) => {
+    state.entriesView = entriesView;
+    renderList(current());
+    saveChoice();
   });
   $("period").addEventListener("change", (e) => {
     view.period = e.target.value;

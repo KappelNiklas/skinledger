@@ -1,0 +1,101 @@
+import { itemCard, gainText, searchText, showCards, showNothing, showText } from "./lib/cards.js";
+import { gainOf } from "./lib/portfolio.js";
+import { priceAt, today } from "./lib/prices.js";
+import { $, el, eur, num, radioGroup, showTooltip } from "./lib/ui.js";
+import { bindDay, dayText, pastCard, pastDay, pastItems, showDayField } from "./view-past.js";
+
+const PAGE = 48;
+
+const view = { scope: "today", shown: PAGE };
+let state;
+let openSkin;
+let rerender;
+let setScope;
+
+function todayItems() {
+  return (state.inventory?.items ?? []).map((item) => ({ ...item, now: priceAt(state.prices[item.name], today()) }))
+    .sort((a, b) => (b.now ?? -1) - (a.now ?? -1) || a.name.localeCompare(b.name, "de"));
+}
+
+function todayCard({ name, icon, color, count, now }) {
+  const price = (factor) => (now !== null ? eur(Math.round(now) * factor) : state.rawPrices[name] ? "kein Preis" : "lädt …");
+  // Beim Aktualisieren ist das Inventar kurz neuer als die daraus gebauten Skins.
+  const lot = state.skins.find((s) => s.name === name)?.lots[0];
+  return itemCard({
+    name, icon, color, count, onOpen: () => openSkin(name),
+    pairs: [["Pro Stück", price(1)], ["Gesamt", price(count)]],
+    footer: now === null ? el("span", { className: "gain flat", textContent: "\u00a0" }) : gainText(lot ? gainOf(lot, now) : null, count > 1 ? " pro Stück" : ""),
+  });
+}
+
+function summary(items, past) {
+  const priced = items.filter((i) => i.now !== null);
+  const sum = (field) => eur(priced.reduce((total, i) => total + Math.round(i[field]) * i.count, 0));
+  const value = !priced.length ? "" : past ? `, damals zusammen ${sum("then")}, heute ${sum("now")}` : `, zusammen ${sum("now")}`;
+  const open = items.length - priced.length;
+  return `${num(items.length)} Artikel gefunden: ${num(items.reduce((n, i) => n + i.count, 0))} Stück${value}.`
+    + (open ? ` Ohne Preis und nicht mitgezählt: ${num(open)} Artikel.` : "");
+}
+
+/** Statt der Inventarseite nur Treffer, wahlweise von heute oder vom gewählten Tag. */
+export function renderFound(match) {
+  const hasToday = Boolean(state.inventory?.items?.length);
+  const day = pastDay();
+  const both = hasToday && day !== null;
+  const scope = both ? view.scope : hasToday ? "today" : "past";
+  const past = scope === "past";
+  const find = (items) => items.filter((i) => match(searchText(i.name)));
+  const hits = {
+    today: hasToday ? find(todayItems()) : [],
+    past: both || past ? find(pastItems(day)) : [],
+  };
+  const items = hits[scope];
+
+  $("found-scopes").hidden = !both;
+  setScope(scope);
+  if (both) $("found-day-name").textContent = dayText(day);
+  for (const id of ["today", "past"]) $(`found-${id}-count`).textContent = num(hits[id].length);
+  $("found-title").textContent = past ? `Dein Inventar am ${dayText(day)}` : "Dein Inventar heute";
+  $("found-day-field").hidden = !past;
+  if (past) showDayField($("found-day"));
+
+  showText($("found-summary"), items.length ? summary(items, past) : "0 Artikel gefunden.");
+  showCards($("found-list"), items.slice(0, view.shown).map(past ? pastCard : todayCard));
+  $("found-more").hidden = items.length <= view.shown;
+
+  const query = $("inventory-search").value.trim();
+  const other = past ? "today" : "past";
+  const nothing = hits[other].length ? {
+    title: past ? "An diesem Tag nicht in deinem Inventar" : "Heute nicht in deinem Inventar",
+    text: `${past ? "Heute gibt" : `Am ${dayText(day)} gab`} es zu „${query}“ aber ${num(hits[other].length)} Treffer.`,
+    actions: [[past ? "Heutige Treffer zeigen" : `Treffer vom ${dayText(day)} zeigen`, () => showScope(other)]],
+  } : {
+    title: `Nichts gefunden zu „${query}“`,
+    text: `${both ? `Weder heute noch am ${dayText(day)} lag so etwas in deinem Inventar.` : "So etwas liegt nicht in deinem Inventar."} Prüfe die Schreibweise oder such mit weniger Wörtern.`,
+  };
+  showNothing($("found-nothing"), $("inventory-search"), items.length ? null : nothing);
+}
+
+function showScope(scope) {
+  view.scope = scope;
+  view.shown = PAGE;
+  rerender();
+}
+
+export function initFound(shared, { onOpen, onChange }) {
+  state = shared;
+  openSkin = onOpen;
+  rerender = onChange;
+  setScope = radioGroup("found-scope", showScope);
+  bindDay($("found-day"), onChange);
+  $("inventory-search").addEventListener("input", () => {
+    view.shown = PAGE;
+    // Das Diagramm verschwindet bei der Suche, sein Tooltip muss mit.
+    showTooltip(null);
+    onChange();
+  });
+  $("found-more").addEventListener("click", () => {
+    view.shown += PAGE;
+    onChange();
+  });
+}

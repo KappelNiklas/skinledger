@@ -6,6 +6,7 @@ import { blockedSites, needsReload, openExtensionPage } from "./lib/install.js";
 import { SourceError, sleep } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
 import { initSpending, renderSpending } from "./view-spending.js";
+import { initAccentPicker } from "./theme.js";
 import { initSkins, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
 
 const store = chrome.storage.local;
@@ -16,7 +17,7 @@ const PRICE_PAUSE_MS = 700;
 const RENDER_EVERY_MS = 4000;
 
 const state = {
-  ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, mode: "spent",
+  ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, mode: "spent", entriesView: "list",
   // Verkaufsverläufe in Dollar wie gespeichert, daraus berechnete Preise in Euro für die Anzeige.
   rawPrices: {}, prices: {},
   entries: [], cash: [], skins: [],
@@ -238,6 +239,7 @@ $("open-settings").addEventListener("click", async () => {
   $("settings").returnValue = "";
   $("settings").showModal();
 });
+$("settings-close").addEventListener("click", () => $("settings").close());
 $("settings").addEventListener("close", async () => {
   if ($("settings").returnValue !== "save") return;
   const key = $("key").value.trim();
@@ -262,16 +264,18 @@ $("wipe").addEventListener("click", async () => {
     }, 4000);
     return;
   }
+  // Die Farbe bleibt: Sie steht in localStorage und verrät nichts über die Konten.
   await store.clear();
   location.reload();
 });
 
 async function start() {
+  initAccentPicker();
   [state.outdated, state.blocked] = [await needsReload(), await blockedSites()];
-  initSpending(state, () => store.set({ mode: state.mode }));
+  initSpending(state, () => store.set({ mode: state.mode, entriesView: state.entriesView }));
   initSkins(state, refreshPrice);
   const saved = await store.get(null);
-  Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent" });
+  Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
   for (const [key, raw] of Object.entries(saved)) {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;
   }

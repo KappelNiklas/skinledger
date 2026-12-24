@@ -1,11 +1,15 @@
 import { dayToDate, priceAt, today } from "./lib/prices.js";
 import { changeOf, gainOf, inventorySeries, sampleDays, totals } from "./lib/portfolio.js";
+import { gainText, searchText, showCards, showNothing, showText } from "./lib/cards.js";
 import { drawLine, sparkline } from "./lib/chart.js";
+import { searcher } from "./lib/search.js";
 import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, showTooltip, splitName, tableParts, textRow, tile } from "./lib/ui.js";
+import { initFound, renderFound } from "./view-found.js";
 import { initPast, pastDay, pastSeries, renderPast, showDay, waitingForPast } from "./view-past.js";
 
 const SOURCE = { market: "Steam-Markt", csfloat: "CSFloat" };
 const RANGE_TEXT = { 30: "in einem Monat", 91: "in 3 Monaten", 182: "in 6 Monaten", 365: "in einem Jahr", 1095: "in 3 Jahren", max: "seit Beginn" };
+const STATUS = { all: "Alle", owned: "Im Inventar", sold: "Verkauft", gone: "Nicht mehr da" };
 const PAGE = 48;
 const MOVERS = 5;
 
@@ -101,9 +105,23 @@ function renderMovers(range) {
 
 export function renderInventory() {
   const items = state.inventory?.items;
-  $("inventory-empty").hidden = Boolean(items?.length);
-  $("inventory-content").hidden = !items?.length;
+  const searchable = Boolean(items?.length || state.past);
+  const match = searchable ? searcher($("inventory-search").value) : null;
+  $("inventory-finder").hidden = !searchable;
+  $("inventory-found").hidden = !match;
+  $("inventory-empty").hidden = Boolean(items?.length || match);
+  $("inventory-content").hidden = !items?.length || Boolean(match);
   $("inventory-ranges").hidden = !items?.length;
+  $("inventory-ranges").classList.remove("away");
+  $("found-scopes").hidden = true;
+  if (match) {
+    $("past").hidden = true;
+    renderFound(match);
+    // Der Zeitraum gilt nur fürs Diagramm. Sein Platz bleibt, damit das Suchfeld beim Tippen nicht springt.
+    $("inventory-ranges").hidden ||= !$("found-scopes").hidden;
+    $("inventory-ranges").classList.add("away");
+    return;
+  }
   renderPast();
   if (!items?.length) {
     $("inventory-reason").textContent = state.inventory?.error
@@ -148,14 +166,6 @@ function statusText({ status, count }) {
 const badge = (lot) => el("span", { className: `badge ${lot.status}`, textContent: statusText(lot) });
 const firstDay = (lot) => (lot.buys.length ? today(lot.buys[0].date.getTime()) : null);
 
-/** Gewinn in Worten, damit er nicht nur an Farbe und Vorzeichen hängt. */
-function gainText(gain) {
-  if (!gain) return el("span", { className: "gain flat", textContent: "Kaufpreis unbekannt" });
-  const cents = Math.round(gain.diff);
-  const word = cents > 0 ? "Gewinn" : cents < 0 ? "Verlust" : "Ohne Gewinn";
-  return el("span", { className: `gain ${cents > 0 ? "up" : cents < 0 ? "down" : "flat"}` }, el("span", { textContent: word }), delta(gain.diff, gain.ratio));
-}
-
 function pairs(lot, price) {
   const today = price !== null ? eur(price) : isLoading(lot.skin.name) ? "lädt …" : "kein Preis";
   return [
@@ -186,6 +196,29 @@ function skinCard({ lot, price, gain }) {
   return el("li", {}, button);
 }
 
+/** Käufe ohne geladenes Inventar stehen mit unter „Nicht mehr da“. */
+const hasStatus = (lot, status) => status === "all" || lot.status === status || (status === "gone" && lot.status === "unknown");
+
+/** Leere Ansicht der Suche. Gibt es Treffer unter einem anderen Status, führt ein Knopf dorthin. */
+function nothingInSkins(found) {
+  const query = $("skin-search").value.trim();
+  const others = ["owned", "sold", "gone"].map((status) => [status, found.filter((lot) => hasStatus(lot, status)).length]).filter(([, count]) => count);
+  if (!others.length) {
+    return { title: `Nichts gefunden zu „${query}“`, text: "Hier stehen alle Artikel, die du gekauft hast oder besitzt. Prüfe die Schreibweise oder such mit weniger Wörtern." };
+  }
+  return {
+    title: `Nichts unter „${STATUS[view.status]}“`,
+    text: `Zu „${query}“ gibt es aber Treffer unter ${others.map(([status]) => `„${STATUS[status]}“`).join(" und ")}.`,
+    actions: others.map(([status, count]) => [`${STATUS[status]} (${num(count)})`, () => showStatus(status)]),
+  };
+}
+
+function showStatus(status) {
+  view.status = status;
+  view.shown = PAGE;
+  renderSkins();
+}
+
 export function renderSkins() {
   setStatus(view.status);
   const sum = totals(state.skins, state.prices);
@@ -195,10 +228,9 @@ export function renderSkins() {
     gainTile("Zusammen", sum.realized + sum.open, sum.realizedCost + sum.openCost, sum.sold + sum.held),
   ].map(tile));
 
-  const words = $("skin-search").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const wanted = (lot) => view.status === "all" || lot.status === view.status || (view.status === "gone" && lot.status === "unknown");
-  const rows = state.skins.filter((s) => words.every((w) => s.name.toLowerCase().includes(w)))
-    .flatMap((s) => s.lots).filter(wanted)
+  const match = searcher($("skin-search").value);
+  const found = state.skins.filter((s) => !match || match(searchText(s.name))).flatMap((s) => s.lots);
+  const rows = found.filter((lot) => hasStatus(lot, view.status))
     .map((lot) => ({ lot, price: priceNow(lot.skin), gain: gainOf(lot, priceNow(lot.skin)) }));
   const byName = (a, b) => a.lot.skin.name.localeCompare(b.lot.skin.name, "de");
   const order = {
@@ -210,10 +242,15 @@ export function renderSkins() {
     name: byName,
   }[$("skin-sort").value];
   rows.sort((a, b) => order(a, b) || byName(a, b));
+  // Die Ergebnisse gelten für alle Skins. Bei der Suche machen sie den Treffern Platz.
+  $("skin-totals").hidden = Boolean(match);
+  const count = new Set(rows.map((r) => r.lot.skin)).size;
+  showText($("skin-found"), match ? `${num(count)} Artikel gefunden${rows.length > count ? `, auf ${num(rows.length)} Karten nach Status getrennt` : ""}.` : "");
   $("skin-summary").textContent = rows.length
     ? "Preise gelten pro Stück, „Heute“ ist der Preis auf CSFloat. Verkäufe sind nach Gebühren gerechnet."
-    : "Keine Skins gefunden.";
-  $("skin-list").replaceChildren(...rows.slice(0, view.shown).map(skinCard));
+    : match ? "" : "Keine Skins gefunden.";
+  showNothing($("skin-nothing"), $("skin-search"), match && !rows.length ? nothingInSkins(found) : null);
+  showCards($("skin-list"), rows.slice(0, view.shown).map(skinCard));
   $("skin-more").hidden = rows.length <= view.shown;
 }
 
@@ -284,8 +321,14 @@ function renderDetail() {
   $("skin-table").replaceChildren();
 }
 
+/** Derselbe Posten mit den neuesten Daten. */
+function freshLot(lot) {
+  const fresh = state.skins.find((s) => s.name === lot.skin.name);
+  return fresh?.lots.find((l) => l.status === lot.status) ?? fresh?.lots[0] ?? lot;
+}
+
 function openLot(lot, range) {
-  view.lot = lot;
+  view.lot = freshLot(lot);
   view.detailRange = range;
   if (!$("skin").open) $("skin").showModal();
   renderDetail();
@@ -296,9 +339,7 @@ function openLot(lot, range) {
 /** Nach neuen Daten: denselben Skin mit frischen Werten zeigen. */
 export function refreshDetail() {
   if (!$("skin").open) return;
-  const { skin, status } = view.lot;
-  const fresh = state.skins.find((s) => s.name === skin.name);
-  view.lot = fresh?.lots.find((l) => l.status === status) ?? fresh?.lots[0] ?? view.lot;
+  view.lot = freshLot(view.lot);
   renderDetail();
 }
 
@@ -306,7 +347,7 @@ export function refreshDetail() {
 function openByName(name) {
   const known = state.skins.find((s) => s.name === name);
   if (known) return openLot(known.lots[0], "buy");
-  const look = state.past.looks.get(name);
+  const look = state.past?.looks.get(name);
   const skin = { name, icon: look?.icon, color: look?.color, owned: 0, buys: [], sales: state.entries.filter((e) => e.name === name && e.kind === "sale" && e.eur !== null), lots: [] };
   openLot({ skin, status: "gone", count: 1, buys: [], sales: [], paid: null, soldFor: null, last: 0 }, "365");
 }
@@ -315,6 +356,7 @@ export function initSkins(shared, refreshPrice) {
   state = shared;
   onOpen = refreshPrice;
   initPast(shared, { onOpen: openByName, onDay: renderInventory });
+  initFound(shared, { onOpen: openByName, onChange: renderInventory });
   setInventoryMode = radioGroup("inventory-mode", (mode) => {
     view.inventoryMode = mode;
     renderInventory();
@@ -323,11 +365,7 @@ export function initSkins(shared, refreshPrice) {
     view.inventoryRange = range;
     renderInventory();
   });
-  setStatus = radioGroup("skin-status", (status) => {
-    view.status = status;
-    view.shown = PAGE;
-    renderSkins();
-  });
+  setStatus = radioGroup("skin-status", showStatus);
   setDetailRange = radioGroup("detail-range", (range) => {
     view.detailRange = range;
     renderDetail();

@@ -1,6 +1,7 @@
 import { isCheap, priceAt, today } from "./lib/prices.js";
 import { stockOn } from "./lib/stock.js";
-import { $, delta, el, eur, formatDay, itemImage, num, splitName, tile } from "./lib/ui.js";
+import { itemCard } from "./lib/cards.js";
+import { $, delta, el, eur, formatDay, num, tile } from "./lib/ui.js";
 
 const PAGE = 48;
 const DEFAULT_DAYS_AGO = 30;
@@ -11,7 +12,7 @@ let openSkin;
 
 /** Tage sind durchgehend gezählt und haben keine Zeitzone, deshalb überall UTC. */
 const isoDay = (day) => new Date(day * 864e5).toISOString().slice(0, 10);
-const dayText = (day) => formatDay(new Date(`${isoDay(day)}T12:00`));
+export const dayText = (day) => formatDay(new Date(`${isoDay(day)}T12:00`));
 
 const clampDay = (day) => Math.min(today(), Math.max(state.past.first, day));
 export const pastDay = () => (state.past ? clampDay(view.day ?? today() - DEFAULT_DAYS_AGO) : null);
@@ -34,22 +35,33 @@ export const pastSeries = (days) => stocks(days).map(({ day, stock }) => {
 const isWaiting = (name) => !state.rawPrices[name] && !isCheap(state.inventory?.floatPrices?.[name]);
 export const waitingForPast = () => [...state.past.looks.keys()].filter(isWaiting).length;
 
-function itemCard({ name, count, then, now }) {
+export function pastCard({ name, count, then, now }) {
   const look = state.past.looks.get(name);
-  const { kind, title, detail } = splitName(name);
   const price = (value) => (value !== null ? eur(value) : isWaiting(name) ? "lädt …" : "kein Preis");
-  const button = el("button", { type: "button", className: "card" },
-    itemImage(look?.icon, 256, look?.color),
-    ...(count > 1 ? [el("span", { className: "badge", textContent: `${num(count)}×` })] : []),
-    el("span", { className: "card-name" }, el("span", { className: "kind", textContent: kind }), el("strong", { textContent: title }), el("span", { className: "kind", textContent: detail || "\u00a0" })),
-    el("span", { className: "pairs" }, ...[["Damals", price(then)], ["Heute", price(now)]]
-      .map(([label, value]) => el("span", {}, el("small", { textContent: label }), " ", el("b", { textContent: value })))),
-    then === null
+  return itemCard({
+    name, icon: look?.icon, color: look?.color, count, onOpen: () => openSkin(name),
+    pairs: [["Damals", price(then)], ["Heute", price(now)]],
+    footer: then === null
       ? el("span", { className: "gain flat", textContent: "\u00a0" })
       : el("span", { className: `gain ${{ 1: "up", 0: "flat", "-1": "down" }[Math.sign(Math.round(now) - Math.round(then))]}` },
-        el("span", { textContent: "Seitdem" }), delta(Math.round(now) - Math.round(then), then ? now / then - 1 : 0)));
-  button.addEventListener("click", () => openSkin(name));
-  return el("li", {}, button);
+        el("span", { textContent: "Seitdem" }), delta(Math.round(now) - Math.round(then), then ? now / then - 1 : 0)),
+  });
+}
+
+/** Was am Ende dieses Tages im Inventar lag, Teuerstes zuerst. Ohne Preis sind `then` und `now` null. */
+export function pastItems(day) {
+  return [...stocks([day])[0].stock].map(([name, count]) => {
+    const waiting = isWaiting(name);
+    const at = (when) => (waiting ? null : priceAt(state.prices[name], when));
+    return { name, count, then: at(day), now: at(today()) };
+  }).sort((a, b) => (b.then ?? -1) - (a.then ?? -1) || a.name.localeCompare(b.name, "de"));
+}
+
+export function showDayField(input) {
+  input.min = isoDay(state.past.first);
+  input.max = isoDay(today());
+  // Beim Tippen steht im Feld kurz ein halbes Datum, das darf nicht überschrieben werden.
+  if (document.activeElement !== input) input.value = isoDay(pastDay());
 }
 
 export function renderPast() {
@@ -57,17 +69,10 @@ export function renderPast() {
   if (!state.past) return;
   const day = pastDay();
   const now = today();
-  $("past-day").min = isoDay(state.past.first);
-  $("past-day").max = isoDay(now);
-  // Beim Tippen steht im Feld kurz ein halbes Datum, das darf nicht überschrieben werden.
-  if (document.activeElement !== $("past-day")) $("past-day").value = isoDay(day);
+  showDayField($("past-day"));
   $("past-title").textContent = day === now ? "Dein Inventar heute" : `Dein Inventar am ${dayText(day)}`;
 
-  const items = [...stocks([day])[0].stock].map(([name, count]) => {
-    const waiting = isWaiting(name);
-    const at = (when) => (waiting ? null : priceAt(state.prices[name], when));
-    return { name, count, then: at(day), now: at(now) };
-  }).sort((a, b) => (b.then ?? -1) - (a.then ?? -1) || a.name.localeCompare(b.name, "de"));
+  const items = pastItems(day);
   const priced = items.filter((i) => i.then !== null);
   const sum = (field) => priced.reduce((total, i) => total + i.count * i[field], 0);
   const [then, current] = [sum("then"), sum("now")];
@@ -77,7 +82,7 @@ export function renderPast() {
     ["Dieselben Artikel heute", eur(current), delta(Math.round(current) - Math.round(then), then ? current / then - 1 : 0)],
   ].map(tile));
 
-  $("past-list").replaceChildren(...items.slice(0, view.shown).map(itemCard));
+  $("past-list").replaceChildren(...items.slice(0, view.shown).map(pastCard));
   $("past-more").hidden = items.length <= view.shown;
   const notes = [];
   if (!items.length) notes.push("An diesem Tag lag nichts in deinem Inventar, was sich verkaufen lässt.");
@@ -97,16 +102,21 @@ export function showDay(day) {
   view.shown = PAGE;
 }
 
-export function initPast(shared, { onOpen, onDay }) {
-  state = shared;
-  openSkin = onOpen;
-  $("past-day").addEventListener("change", () => {
-    const day = Date.parse($("past-day").value) / 864e5;
+/** Datumsfeld für den gezeigten Tag, unten auf der Seite und bei der Suche. */
+export function bindDay(input, onDay) {
+  input.addEventListener("change", () => {
+    const day = Date.parse(input.value) / 864e5;
     if (!Number.isFinite(day) || !state.past || day !== clampDay(day)) return;
     showDay(day);
     onDay();
   });
-  $("past-day").addEventListener("blur", () => state.past && ($("past-day").value = isoDay(pastDay())));
+  input.addEventListener("blur", () => state.past && (input.value = isoDay(pastDay())));
+}
+
+export function initPast(shared, { onOpen, onDay }) {
+  state = shared;
+  openSkin = onOpen;
+  bindDay($("past-day"), onDay);
   $("past-more").addEventListener("click", () => {
     view.shown += PAGE;
     renderPast();

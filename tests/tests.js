@@ -1,6 +1,7 @@
 // Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe README.
 import { deepFind, describeShape, fingerprint, knownFrom, parseMoney, parseSteamDate, request, toDate } from "../extension/lib/util.js";
 import { splitName } from "../extension/lib/ui.js";
+import { searcher } from "../extension/lib/search.js";
 import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "../extension/lib/steam-store.js";
 import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, saleProceeds, unknownTypes } from "../extension/lib/csfloat.js";
@@ -12,6 +13,8 @@ import { buildPast, endOfDay, realEvents, stockOn } from "../extension/lib/stock
 import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib/steam-history.js";
 import { historyReport, historyShape } from "../extension/lib/history-report.js";
 import { maskText } from "../extension/lib/event-text.js";
+import { lookFinder, shopItem, symbolOf } from "../extension/lib/item-look.js";
+import { PRESETS, STANDARD, contrast, isHex, palette, toHex, toLch } from "../extension/lib/accent.js";
 
 const lines = [];
 let failed = 0;
@@ -607,6 +610,129 @@ await test("Steam-Inventarverlauf: Umleitung, Bremse und fehlende Namen", async 
   eq([parseClock("2:46pm"), parseClock("12:05am"), parseClock("12:30 PM"), parseClock("14:46"), parseClock("")], [[14, 46], [0, 5], [12, 30], [14, 46], null]);
   eq([readVariable("g_a = null; g_b = 1", "g_a"), readVariable("x", "g_a"), readVariable('g_a=[]; g_a={"b":"\\"}"};', "g_a")], [null, null, { b: '"}' }]);
   eq(maskText(null), "(ohne Text)");
+});
+
+await test("Suche: Reihenfolge, Schreibweise und Sonderzeichen sind egal", () => {
+  const names = ["AK-47 | Redline (Field-Tested)", "StatTrak™ AK-47 | Redline (Battle-Scarred)", "StatTrak™ MP9 | Starlight Protector (Field-Tested)",
+    "M4A1-S | Black Lotus (Factory New)", "M4A4 | 龍王 (Dragon King) (Well-Worn)", "★ Butterfly Knife | Fade (Factory New)", "Sticker | Chantico's Fire (Holo)", "Sticker | Fnatic | Köln 2016"];
+  const find = (query) => names.flatMap((name, i) => (searcher(query)(name) ? [i] : []));
+  for (const query of ["ak47 redline", "ak-47 redline", "REDLINE ak 47", "ak-47 | redline", "(redline) – ak47", "ak47redline", "ak"]) eq([query, find(query)], [query, [0, 1]]);
+  for (const query of ["stattrak ak", "ak stattrak™", "StatTrak™ AK-47", "ak bs"]) eq([query, find(query)], [query, [1]]);
+  eq([find("m4a1s"), find("m4a1-s"), find("m4"), find("lotus black")], [[3], [3], [3, 4], [3]]);
+  eq([find("★ butterfly"), find("chanticos fire"), find("chantico's"), find("koln"), find("KÖLN"), find("龍王"), find("line")], [[5], [6], [6], [7], [7], [4], [0, 1]]);
+  // Der Zustand zählt nur als ganzes Wort: „ft“ steckt sonst nirgends drin, „fn“ meint nicht Fnatic.
+  eq([find("fn"), find("ft"), find("ww"), find("bs"), find("mw"), find("redline ft"), find("fnatic"), find("field-tested")], [[3, 5], [0, 2], [4], [1], [], [0], [7], [0, 2]]);
+  eq([find("ak lotus"), find("constructor"), find("7ak")], [[], [], []]);
+  eq([searcher(""), searcher("  "), searcher("★ | - ()™")], [null, null, null]);
+});
+await test("Bilder der Einträge: Vorspann und Anzahl abtrennen", () => {
+  const cut = (title) => Object.values(shopItem(title));
+  eq(cut("Counter-Strike 2 · 2 Dreams & Nightmares Case Key"), ["Dreams & Nightmares Case Key", 2]);
+  eq(cut("Counter-Strike 2 · 700 Singapore 2026 Tokens"), ["Singapore 2026 Tokens", 700]);
+  eq(cut("Counter-Strike 2 · 1,200 Tokens"), ["Tokens", 1200]);
+  eq(cut("Counter-Strike: Global Offensive · Kilowatt Case Key"), ["Kilowatt Case Key", 1]);
+  eq(cut("Counter-Strike 2 · 5 Year Veteran Coin"), ["5 Year Veteran Coin", 1]);
+  eq(cut("Counter-Strike 2 · 2021 Mirage Collection"), ["2021 Mirage Collection", 1]);
+  eq(cut("Counter-Strike 2 · 2 Fever Case Key · Name Tag"), ["2 Fever Case Key · Name Tag", 1]);
+  eq(cut("Counter-Strike 2"), ["Counter-Strike 2", 1]);
+  eq(splitName("Fever Case Key").kind, "Schlüssel");
+});
+await test("Bilder der Einträge: exakt, sonst verwandt, sonst keins", () => {
+  const names = ["Kilowatt Case", "Kilowatt Case Key", "Dreams & Nightmares Case", "Huntsman Weapon Case", "Singapore 2026 Viewer Pass", "Armory Pass", "Name Tag",
+    "Music Kit | Vicetone & Cozi Zuehlsdorff, Nevada", "AK-47 | Redline (Field-Tested)", "Sticker | ZywOo | Copenhagen 2024"];
+  const find = lookFinder([[{ name: "Fever Case", icon: null }], names.map((name) => ({ name, icon: name, color: "abc" })), [{ name: "Armory Pass", icon: "später" }]]);
+  const icon = (title) => find(shopItem(title).name)?.icon ?? null;
+  eq(find("Armory Pass"), { icon: "Armory Pass", color: "abc" });
+  eq(icon("Counter-Strike 2 · Kilowatt Case Key"), "Kilowatt Case Key");
+  eq(icon("Counter-Strike 2 · 2 Dreams & Nightmares Case Key"), "Dreams & Nightmares Case");
+  eq(icon("Counter-Strike 2 · 3 Huntsman Case Keys"), "Huntsman Weapon Case");
+  eq(icon("Counter-Strike 2 · Singapore 2026 Viewer Pass + 900 Tokens"), "Singapore 2026 Viewer Pass");
+  eq(icon("Counter-Strike 2 · 2 Armory Passes"), "Armory Pass");
+  eq(icon("Counter-Strike 2 · 2 Kilowatt Case Key · Name Tag"), "Kilowatt Case Key");
+  eq(icon("Counter-Strike 2 · StatTrak™ Music Kit | Vicetone & Cozi Zuehlsdorff, Nevada"), names[7]);
+  eq(icon("StatTrak™ AK-47 | Redline (Minimal Wear)"), names[8]);
+  for (const none of ["Counter-Strike 2 · 700 Singapore 2026 Tokens", "Counter-Strike 2 · Key", "Fever Case Key", "Sticker | ZywOo (Holo) | Copenhagen 2024", "Counter-Strike 2"]) eq([none, icon(none)], [none, null]);
+});
+await test("Bilder der Einträge: Symbol passend zur Art", () => {
+  const all = { "Fever Case Key": "key", "2 Fever Case Keys": "key", "Singapore 2026 Viewer Pass + 900 Tokens": "pass", "Singapore 2026 Tokens": "token", "Name Tag": "tag", "Storage Unit": "box",
+    "Austin 2025 Legends Sticker Capsule": "box", "StatTrak™ Music Kit | Darude, Moments": "music", "Sticker | Crown (Foil)": "sticker", "AK-47 | Case Hardened (Field-Tested)": "item", "Counter-Strike 2": "item" };
+  for (const [name, kind] of Object.entries(all)) eq([name, symbolOf(name)], [name, kind]);
+});
+// Gewinn und Verlust aus base.css, [hell, dunkel]. Sie ändern sich mit der Farbe nicht.
+const [GAIN, LOSS] = [["#0f6f38", "#5fdc93"], ["#b8231b", "#ff8f88"]];
+/** Wie `color-mix(in srgb, …)` mit `share` Anteil von `a`. */
+const mixHex = (a, b, share) =>
+  `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+const distance = (a, b) => {
+  const [x, y] = [a, b].map(toLch).map(({ l, c, h }) => [l, c * Math.cos(h), c * Math.sin(h)]);
+  return Math.hypot(...x.map((v, i) => v - y[i]));
+};
+await test("Farbe: Umrechnung und Kontrast", () => {
+  const some = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#a21caf", "#e66bf7", "#808080", "#010203"];
+  eq(some.map((hex) => toHex(toLch(hex))), some);
+  eq([contrast("#000000", "#ffffff"), contrast("#ffffff", "#ffffff"), contrast("#767676", "#ffffff").toFixed(2)], [21, 1, "4.54"]);
+  eq(["#A21CAF", "#fff", "fuchsia", null, "#12345g"].map(isHex), [true, false, false, false, false]);
+});
+await test("Farbe: Standard entspricht den Stylesheets", async () => {
+  const sheets = await Promise.all(["base", "dashboard"].map((name) => import(`../extension/${name}.css`, { with: { type: "css" } })));
+  const root = (name) => sheets.flatMap((s) => [...s.default.cssRules]).filter((r) => r.selectorText === ":root")
+    .map((r) => r.style.getPropertyValue(`--${name}`).trim()).find(Boolean);
+  const { glow, ...inSheets } = STANDARD;
+  for (const [name, [light, dark]] of Object.entries({ ...inSheets, ok: GAIN, bad: LOSS })) eq([name, root(name)], [name, `light-dark(${light}, ${dark})`]);
+});
+await test("Farbe: jede Wahl bleibt in Hell und Dunkel lesbar", () => {
+  const steps = ["00", "33", "66", "99", "cc", "ff"];
+  const grid = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
+  const picks = [...grid, "#010101", "#fefefe", "#ffff01", "#808080", "#0a0014", "#f5f1f9"].map((hex) => [hex, hex]);
+  const problems = [];
+  for (const colors of [...PRESETS.map((p) => p.colors), ...picks]) {
+    const all = palette(colors);
+    for (const mode of [0, 1]) {
+      const c = Object.fromEntries(Object.entries(all).map(([name, values]) => [name, values[mode]]));
+      const check = (what, front, back, min) => {
+        if (!(contrast(front, back) >= min)) problems.push(`${colors[mode]} ${mode ? "dunkel" : "hell"} ${what} ${contrast(front, back).toFixed(2)}`);
+      };
+      for (const back of ["card", "bg", "tint"]) check(`Link auf ${back}`, c.accent, c[back], 4.5);
+      check("Knopf", c["on-accent"], c.accent, 4.5);
+      check("Knopf unter der Maus", c["on-accent"], mixHex(c.accent, c.text, 0.88), 4.5);
+      for (const back of ["raised", "hover"]) check(`Rahmen auf ${back}`, c.accent, c[back], 3);
+      check("Linie auf dem Verlauf", c.accent, c.glow, 3);
+      check("Nebentext auf dem Verlauf", c.muted, c.glow, 4.5);
+      // Auf schmalen Seiten steht das Ergebnis dort, wo der Verlauf noch gut 70 % seiner Kraft hat.
+      const spot = mixHex(c.glow, c.card, 0.71);
+      for (const sign of [GAIN, LOSS]) check("Ergebnis auf dem Verlauf", sign[mode], mixHex(sign[mode], spot, 0.13), 4.5);
+      for (const back of ["card", "bg", "raised", "hover"]) check(`Nebentext auf ${back}`, c.muted, c[back], 4.5);
+      for (const back of ["card", "bg", "tint"]) check(`Text auf ${back}`, c.text, c[back], 12);
+      for (const sign of [GAIN, LOSS]) {
+        check("Ergebnis auf der Karte", sign[mode], c.card, 4.5);
+        check("Ergebnis im Kasten", sign[mode], mixHex(sign[mode], c.card, 0.11), 4.5);
+      }
+    }
+  }
+  eq(problems.slice(0, 8), []);
+});
+await test("Farbe: nur so viel ändern wie nötig", () => {
+  // Fertige Farben sind schon lesbar und bleiben genau so.
+  for (const { id, colors } of PRESETS) eq([id, palette(colors).accent], [id, colors]);
+  eq(["#000000", "#ffffff", "#ffff00"].map((hex) => palette([hex, hex]).accent.map((shown) => shown === hex)), [[true, false], [false, true], [false, true]]);
+  // Der Farbton bleibt erkennbar, Grau bleibt grau.
+  const turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  for (const hex of ["#ffff00", "#0000ff", "#00ff00", "#123456"]) {
+    for (const shown of palette([hex, hex]).accent) eq([hex, turn(toLch(shown).h, toLch(hex).h) < 0.05], [hex, true]);
+  }
+  eq(Object.values(palette(["#777777", "#777777"])).flat().filter((hex) => toLch(hex).c > 0.002), []);
+});
+await test("Farbe: fertige Farben unterscheiden sich von Gewinn, Verlust und voneinander", () => {
+  eq([new Set(PRESETS.map((p) => p.id)).size, PRESETS[0].id, PRESETS[0].colors === STANDARD.accent], [PRESETS.length, "fuchsia", true]);
+  const close = [];
+  for (const mode of [0, 1]) {
+    const fixed = [["Gewinn", GAIN[mode]], ["Verlust", LOSS[mode]]];
+    PRESETS.forEach(({ name, colors }, i) => {
+      for (const [other, hex] of fixed) if (distance(colors[mode], hex) < 0.12) close.push(`${name} und ${other}`);
+      for (const next of PRESETS.slice(i + 1)) if (distance(colors[mode], next.colors[mode]) < 0.05) close.push(`${name} und ${next.name}`);
+    });
+  }
+  eq(close, []);
 });
 
 lines.push(failed ? `${failed} FEHLGESCHLAGEN` : `ALLE ${lines.length} BESTANDEN`);
