@@ -49,9 +49,15 @@ export function smooth(values, window = WINDOW) {
 export function converter(rates) {
   const days = Object.keys(rates).sort();
   if (!days.length) return null;
+  // Alle Verläufe fragen dieselben Tage ab, die Suche nach dem Kurs kostet sonst beim Öffnen spürbar Zeit.
+  const known = new Map();
   return (usd, day) => {
-    const date = dayToDate(day);
-    const rate = rateOn(date, rates) ?? rates[date.toISOString().slice(0, 10) < days[0] ? days[0] : days.at(-1)];
+    let rate = known.get(day);
+    if (!rate) {
+      const date = dayToDate(day);
+      rate = rateOn(date, rates) ?? rates[date.toISOString().slice(0, 10) < days[0] ? days[0] : days.at(-1)];
+      known.set(day, rate);
+    }
     return usd / rate;
   };
 }

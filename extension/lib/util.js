@@ -40,6 +40,27 @@ export function sleep(ms, signal) {
   });
 }
 
+/**
+ * Führt `job` für alle Einträge aus, höchstens `size` gleichzeitig und in dieser Reihenfolge
+ * begonnen. Nach einem Fehler beginnt nichts Neues; er wird geworfen, sobald alles Laufende
+ * fertig ist.
+ */
+export async function pool(items, size, job) {
+  let next = 0;
+  let failed = null;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      try {
+        await job(items[next++]);
+      } catch (error) {
+        failed ??= { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+  if (failed) throw failed.error;
+}
+
 /** Sekunden, Millisekunden oder ISO-Text -> Date, sonst null. */
 export function toDate(value) {
   if (value === null || value === undefined || value === "" || value === 0) return null;

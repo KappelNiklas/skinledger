@@ -3,7 +3,7 @@ import { buildSeries, converter, isCheap, isFresh, isStale, loadPrice } from "./
 import { buildSkins } from "./lib/portfolio.js";
 import { buildPast } from "./lib/stock.js";
 import { blockedSites, needsReload, openExtensionPage } from "./lib/install.js";
-import { SourceError, sleep } from "./lib/util.js";
+import { SourceError, pool } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
 import { initSpending, renderSpending } from "./view-spending.js";
 import { initAccentPicker } from "./theme.js";
@@ -14,7 +14,8 @@ const store = chrome.storage.local;
 const PRICE_KEY = "float:";
 /** Daten von vor Version 0.5.0 lassen sich nicht mehr anzeigen und werden beim Öffnen neu geladen. */
 const SCHEMA = 5;
-const PRICE_PAUSE_MS = 700;
+/** CSFloat begrenzt die Abrufe pro Tag, nicht pro Sekunde. Pausen dazwischen würden nichts sparen. */
+const PRICES_AT_ONCE = 6;
 const RENDER_EVERY_MS = 4000;
 
 const state = {
@@ -29,6 +30,8 @@ const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: rend
 const activeView = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "ausgaben");
 let syncing = false;
 let pricing = false;
+/** Laufende Abrufe je Artikel, damit keiner doppelt lädt. */
+const fetching = new Map();
 let toEur = null;
 
 function renderStatus() {
@@ -90,16 +93,24 @@ function updateSeries(name) {
   else delete state.prices[name];
 }
 
-async function fetchPrice(name) {
-  const raw = await loadPrice(name, { offer: offerOf(name) });
-  state.rawPrices[name] = raw;
-  updateSeries(name);
-  await store.set({ [PRICE_KEY + name]: raw });
+function fetchPrice(name) {
+  if (!fetching.has(name)) {
+    const load = async () => {
+      const raw = await loadPrice(name, { offer: offerOf(name) });
+      state.rawPrices[name] = raw;
+      updateSeries(name);
+      await store.set({ [PRICE_KEY + name]: raw });
+    };
+    fetching.set(name, load().finally(() => fetching.delete(name)));
+  }
+  return fetching.get(name);
 }
+
+const hasFreshPrice = (name) => Boolean(state.rawPrices[name]) && isFresh(state.rawPrices[name]);
 
 /** Wer einen Skin öffnet, sieht einen aktuellen Verlauf, auch wenn der eigentlich noch reichen würde. */
 async function refreshPrice(name) {
-  if (pricing || (state.rawPrices[name] && isFresh(state.rawPrices[name]))) return;
+  if (hasFreshPrice(name)) return;
   try {
     await fetchPrice(name);
     refreshDetail();
@@ -110,7 +121,7 @@ async function refreshPrice(name) {
 }
 
 /**
- * Lädt fehlende oder veraltete Preisverläufe nacheinander: das Inventar zuerst, dann früher
+ * Lädt fehlende oder veraltete Preisverläufe, mehrere gleichzeitig: das Inventar zuerst, dann früher
  * Gekauftes, zuletzt was nur im Inventarverlauf vorkommt. Bei Letzterem zählen nur vergangene
  * Tage, deshalb reicht einmal.
  */
@@ -133,20 +144,27 @@ async function loadPrices({ onlyMissing = false } = {}) {
   state.priceError = null;
   $("price-progress").hidden = false;
   $("price-bar").max = queue.length;
-  let rendered = Date.now();
+  let done = 0;
+  const showProgress = () => {
+    $("price-text").textContent = `Preisverläufe werden geladen: ${num(done)} von ${num(queue.length)}. Lass die Seite so lange offen.`;
+    $("price-bar").value = done;
+  };
+  showProgress();
+  // Die ersten Preise erscheinen schon nach einer Sekunde.
+  let rendered = Date.now() - RENDER_EVERY_MS + 1000;
   try {
-    for (const [i, name] of queue.entries()) {
-      $("price-text").textContent = `Preisverläufe werden geladen: ${num(i + 1)} von ${num(queue.length)}. Lass die Seite so lange offen.`;
-      $("price-bar").value = i;
-      await fetchPrice(name);
+    await pool(queue, PRICES_AT_ONCE, async (name) => {
+      // Wer einen Skin inzwischen geöffnet hat, hat seinen Verlauf schon geladen.
+      if (!hasFreshPrice(name)) await fetchPrice(name);
+      done++;
+      showProgress();
       // Nicht nach jedem Preis neu zeichnen, sonst springt die Seite unter der Maus.
       if (Date.now() - rendered > RENDER_EVERY_MS && $("tooltip").hidden && activeView() !== "ausgaben") {
         render();
         refreshDetail();
         rendered = Date.now();
       }
-      if (i < queue.length - 1) await sleep(PRICE_PAUSE_MS);
-    }
+    });
   } catch (error) {
     const known = error instanceof SourceError;
     if (!known) console.error(error);
@@ -273,10 +291,10 @@ $("wipe").addEventListener("click", async () => {
 async function start() {
   initAccentPicker();
   initChristmas();
-  [state.outdated, state.blocked] = [await needsReload(), await blockedSites()];
+  let saved;
+  [state.outdated, state.blocked, saved] = await Promise.all([needsReload(), blockedSites(), store.get(null)]);
   initSpending(state, () => store.set({ mode: state.mode, entriesView: state.entriesView }));
   initSkins(state, refreshPrice);
-  const saved = await store.get(null);
   Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
   for (const [key, raw] of Object.entries(saved)) {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;

@@ -1,5 +1,5 @@
 // Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe README.
-import { deepFind, describeShape, fingerprint, knownFrom, parseMoney, parseSteamDate, request, toDate } from "../extension/lib/util.js";
+import { deepFind, describeShape, fingerprint, knownFrom, parseMoney, parseSteamDate, pool, request, toDate } from "../extension/lib/util.js";
 import { splitName } from "../extension/lib/ui.js";
 import { searcher } from "../extension/lib/search.js";
 import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-market.js";
@@ -255,6 +255,23 @@ await test("Dollar werden zum Kurs des Tages umgerechnet, sonst zum nächstliege
   const toEur = converter({ "2024-01-02": 2, "2024-06-03": 4 });
   eq([toEur(100, day("2024-01-03")), toEur(100, day("2024-06-03")), toEur(100, day("2019-01-01")), toEur(100, day("2025-01-01"))], [50, 25, 50, 25]);
   eq(converter({}), null);
+});
+await test("Mehrere Abrufe gleichzeitig", async () => {
+  let [running, most] = [0, 0];
+  const begun = [];
+  const job = (bad) => async (n) => {
+    begun.push(n);
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setTimeout(resolve, n === bad ? 1 : 20));
+    running--;
+    if (n === bad) throw new Error("kaputt");
+  };
+  await pool([1, 2, 3, 4, 5, 6, 7], 3, job());
+  eq([begun, most, running], [[1, 2, 3, 4, 5, 6, 7], 3, 0]);
+  begun.length = 0;
+  const error = await pool([1, 2, 3, 4, 5, 6, 7], 3, job(2)).catch((e) => e);
+  eq([error.message, begun, running], ["kaputt", [1, 2, 3], 0]);
+  await pool([], 3, job());
 });
 await test("Preis an einem Tag", () => {
   const s = { d: [10, 20, 30], c: [1, 2, 3] };

@@ -71,7 +71,7 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - Dollarpreise werden mit dem EZB-Kurs des jeweiligen Tages umgerechnet. CSFloat-Verläufe reichen höchstens bis 2020 zurück.
 - Pro Artikel gibt es einen Preis. Float, Sticker und Doppler-Phasen zählen nicht extra. Die Verkaufsgebühr von CSFloat ist beim heutigen Wert nicht abgezogen.
 - Artikel in Lagereinheiten und solche, die gerade zum Verkauf stehen, liefert Steam nicht mit dem Inventar. Sie erscheinen als „Nicht mehr da“, ebenso geöffnete Kisten.
-- Preisverläufe werden nacheinander mit Pause geladen.
+- Bis zu sechs Preisverläufe laden gleichzeitig. CSFloat erlaubt etwa 500 Abrufe pro Tag, was dann noch fehlt, kommt beim nächsten Mal.
 
 ## Wie das Inventar von früher entsteht
 
