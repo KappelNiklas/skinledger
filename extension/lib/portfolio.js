@@ -1,6 +1,7 @@
 import { fatesOf, itemMoves, notBought, notSold } from "./fate.js";
 import { priceAt, today } from "./prices.js";
 
+
 export const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
 
 /**
@@ -14,11 +15,16 @@ export const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) 
  * Jeder Skin bekommt daraus Posten (`lots`): Bestand, Verkauftes und Verschwundenes, die beiden
  * letzten getrennt nach gekauft und nicht gekauft (`free`). So steht neben einem Kaufpreis nie
  * der Verkauf eines anderen Stücks. `got` und `lost` eines Skins sind Zu- und Abgänge ohne Geschäft.
+ *
+ * Was in einer Lagereinheit liegt oder am Markt angeboten ist, liefert Steam nicht mit dem Inventar.
+ * Es bildet den Posten „stored“ und zählt in `owned` mit. `stored` ist seine Anzahl, `still` nennt
+ * die Bewegungen im Verlauf, bei denen es nur den Platz gewechselt hat. `allSales` muss stimmen:
+ * Fehlen Marktverkäufe, sähe Verkauftes sonst wie noch angeboten aus.
  */
-export function buildSkins(entries, items, icons = {}, colors = {}, history = null, floatPrices = {}) {
+export function buildSkins(entries, items, icons = {}, colors = {}, history = null, floatPrices = {}, { allSales = true } = {}) {
   const skins = new Map();
   const get = (name) => {
-    if (!skins.has(name)) skins.set(name, { name, icon: icons[name] ?? null, color: colors[name] ?? null, owned: 0, buys: [], sales: [], got: [], lost: [] });
+    if (!skins.has(name)) skins.set(name, { name, icon: icons[name] ?? null, color: colors[name] ?? null, owned: 0, buys: [], sales: [], got: [], lost: [], stored: 0, still: [] });
     return skins.get(name);
   };
   for (const item of items ?? []) {
@@ -33,7 +39,8 @@ export function buildSkins(entries, items, icons = {}, colors = {}, history = nu
     else if (e.kind === "sale") get(e.name).sales.push(e);
   }
   const moves = itemMoves(history);
-  for (const [name, pieces] of moves.got) {
+  // Eingelagertes kann älter sein als der Verlauf, dann fehlt sein Zugang.
+  for (const [name, pieces] of [...moves.got, ...[...moves.lost].map(([name, lost]) => [name, lost.filter((piece) => piece.kind === "storage")])]) {
     // Medaillen und andere unverkäufliche Artikel zeigt SkinLedger nirgends.
     const look = history.looks?.[name];
     if (!pieces.length || !(skins.has(name) || look?.sellable || floatPrices[name])) continue;
@@ -69,17 +76,42 @@ export function buildSkins(entries, items, icons = {}, colors = {}, history = nu
     if (!items) continue;
     const first = Math.min(...[...skin.buys, ...skin.got].map((e) => e.time));
     const [fates, freeFates] = fatesOf(skin.lost, [gone.length, rest.length], first);
-    if (gone.length) skin.lots.push(lot(skin, "gone", gone.length, gone, [], { fates }));
-    if (rest.length) skin.lots.push(lot(skin, "gone", rest.length, [], [], { got: rest, free: true, fates: freeFates }));
+    const [kept, freeKept] = [fates, freeFates].map((list) => away(list, allSales));
+    const places = { storage: kept.storage + freeKept.storage, listed: kept.listed + freeKept.listed };
+    // Nur eingelagert, nie bekommen und nicht im Inventar: Das Stück ist älter als der Verlauf.
+    if (!skin.owned && skin.lost.every((piece) => piece.kind === "storage")) places.storage = skin.lost.length;
+    skin.stored = places.storage + places.listed;
+    skin.still = [...(moves.stored.get(skin.name) ?? []), ...skin.lost.filter((piece) => piece.kind === "listed").slice(-places.listed || Infinity).map(({ event }) => ({ event, change: -1 }))];
+    const [left1, left2] = [gone.length - kept.storage - kept.listed, rest.length - freeKept.storage - freeKept.listed];
+    if (skin.stored) skin.lots.splice(skin.owned ? 1 : 0, 0, lot(skin, "stored", skin.stored, gone.slice(left1), [], { got: rest.slice(left2), places }));
+    if (left1) skin.lots.push(lot(skin, "gone", left1, gone.slice(0, left1), [], { fates: kept.others }));
+    if (left2) skin.lots.push(lot(skin, "gone", left2, [], [], { got: rest.slice(0, left2), free: true, fates: freeKept.others }));
+    skin.owned += skin.stored;
   }
   return [...skins.values()].filter((s) => s.lots.length);
 }
 
+/** Trennt, was noch da ist, vom Rest: { storage, listed, others }. */
+function away(fates, allSales) {
+  const kinds = allSales ? ["storage", "listed"] : ["storage"];
+  const count = (wanted) => (kinds.includes(wanted) ? fates.find(({ kind }) => kind === wanted)?.count ?? 0 : 0);
+  return { storage: count("storage"), listed: count("listed"), others: fates.filter(({ kind }) => !kinds.includes(kind)) };
+}
+
+/** Das Inventar von Steam samt dem, was gerade woanders liegt: `count` ist alles, `stored` davon nicht im Inventar. */
+export function allItems(items, skins) {
+  if (!items) return null;
+  const known = new Map(items.map((item) => [item.name, item]));
+  const more = skins.filter((skin) => skin.stored && !known.has(skin.name)).map(({ name, icon, color }) => ({ name, icon, color, count: 0 }));
+  const stored = new Map(skins.map((skin) => [skin.name, skin.stored]));
+  return [...items, ...more].map((item) => ({ ...item, count: item.count + (stored.get(item.name) ?? 0), stored: stored.get(item.name) ?? 0 }));
+}
+
 /** Preise eines Postens gelten pro Stück, Verkäufe nach Gebühren. */
-function lot(skin, status, count, buys, sales, { got = [], free = false, fates = [] } = {}) {
+function lot(skin, status, count, buys, sales, { got = [], free = false, fates = [], places = null } = {}) {
   const paid = average(buys.map((e) => e.eur));
   const soldFor = average(sales.map((e) => e.eur));
-  return { skin, status, count, buys, sales, got, free, fates, paid, soldFor, last: Math.max(0, ...[...buys, ...sales, ...got].map((e) => e.time)) };
+  return { skin, status, count, buys, sales, got, free, fates, places, paid, soldFor, last: Math.max(0, ...[...buys, ...sales, ...got].map((e) => e.time)) };
 }
 
 /**
@@ -117,7 +149,7 @@ export function totals(skins, prices, now = today()) {
         sum.fee += (e.eur * e.feeCents) / e.cents;
         sum.feeBase += (e.eur * (e.cents + e.feeCents)) / e.cents;
       }
-    } else if (l.status === "owned") {
+    } else if (l.status === "owned" || l.status === "stored") {
       const price = priceAt(prices[l.skin.name], now);
       if (price === null) continue;
       // Im Bestand können mehr Stücke liegen, als Käufe bekannt sind.

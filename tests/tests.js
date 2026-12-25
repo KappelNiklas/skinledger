@@ -7,7 +7,9 @@ import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-m
 import { loadStoreHistory, normalizeStoreRow } from "../extension/lib/steam-store.js";
 import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, saleProceeds, unknownTypes } from "../extension/lib/csfloat.js";
 import { buildSeries, compact, converter, isStale, loadPrice, priceAt, smooth } from "../extension/lib/prices.js";
-import { buildSkins, changeOf, gainOf, inventorySeries, sampleDays, totals } from "../extension/lib/portfolio.js";
+import { byBox, sumCrafts, traceCrafts, valueCrafts } from "../extension/lib/crafts.js";
+import { reviewYear, reviewYears } from "../extension/lib/review.js";
+import { allItems, buildSkins, changeOf, gainOf, inventorySeries, sampleDays, totals } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
 import { analyze, forgetMarks, monthlyFlow, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
 import { fateBadge, fateText, fatesOf, itemMoves, originText } from "../extension/lib/fate.js";
@@ -542,6 +544,62 @@ await test("Skins: Drops und Kisteninhalte sind eigene Posten und ändern nichts
   const money = (list) => totals(list, {}, 5);
   eq(money(skins), money(buildSkins(bought, [{ name: BOX, count: 1 }])));
 });
+await test("Skins: Eingelagertes und Angebotenes gehört noch dazu", () => {
+  const bought = [1, 2, 3, 4].map((day) => trade(day, "purchase", day * 100, AK));
+  const history = historyOf(
+    ...[1, 2, 3, 4].map((day) => happened(day, "You purchased an item on the Community Market", [AK, 1])), happened(1, "Got an item drop", [BOX, 2]),
+    happened(5, "Moved to Storage Unit", [AK, -1]), happened(6, "Moved to Storage Unit", [AK, -1]), happened(7, "•", [AK, 1]),
+    happened(8, "You listed an item on the Community Market", [AK, -1]), happened(9, "Moved to Storage Unit", [BOX, -2], [CROWN, -1]),
+    happened(10, "You deleted", [AK, -1]),
+  );
+  const items = [{ name: AK, count: 1 }];
+  const skins = buildSkins(bought, items, {}, {}, history);
+  const by = Object.fromEntries(skins.map((s) => [s.name, s]));
+  eq(by[AK].lots.map((l) => [l.status, l.count, l.paid, l.places, l.fates.map((f) => f.kind)]), [["owned", 1, 400, null, []], ["stored", 2, 250, { storage: 1, listed: 1 }, []], ["gone", 1, 100, null, ["deleted"]]]);
+  // Der Sticker lag schon vor Beginn des Verlaufs im Inventar.
+  eq([by[BOX], by[CROWN]].map((s) => [s.owned, s.stored, s.lots.length]), [[2, 2, 1], [1, 1, 1]]);
+  eq(allItems(items, skins).map((i) => [i.name, i.count, i.stored]).sort(), [[AK, 3, 2], [BOX, 2, 2], [CROWN, 1, 1]].sort());
+  eq([allItems(null, []), totals(skins, { [AK]: { d: [0], c: [500] } }, 9).openCost], [null, 900]);
+  // Fehlen Marktverkäufe, kann Angebotenes längst verkauft sein.
+  eq(buildSkins(bought, items, {}, {}, history, {}, { allSales: false }).find((s) => s.name === AK).stored, 1);
+  // Früher: Eingelagertes zählt auch an den Tagen dazwischen.
+  const past = buildPast({ ...history, stock: { at: 11 * DAY, items } }, {}, skins);
+  const counts = (day) => Object.fromEntries(stockOn([day], past.counts, past.events)[0].stock);
+  eq([counts(5)[AK], counts(6)[AK], counts(8)[AK], counts(10)[AK], counts(10)[BOX], counts(10)[CROWN], past.unclear], [4, 4, 4, 3, 2, 1, 0]);
+});
+await test("Kisten und Trade-Ups: Einsatz und Ergebnis", () => {
+  const [KEY, KNIFE, RED] = [`${BOX} Key`, "★ Karambit | Y (Field-Tested)", "M4A4 | X (Factory New)"];
+  const history = historyOf(
+    happened(1, "Got an item drop", [BOX, 1]), happened(2, "You purchased an item on the Community Market", [BOX, 1]),
+    happened(3, "Unlocked a container", [BOX, -1], [KEY, -1], [AK, 1]), happened(4, "Unlocked a container", [BOX, -1], [KEY, -1], [KNIFE, 1]),
+    happened(5, "Unlocked a container for rental", [BOX, -1], [RED, 1]), happened(6, "You traded with •", [AK, 9]),
+    happened(7, "Crafted", [AK, -10], [RED, 1]), happened(8, "You listed an item on the Community Market", [KNIFE, -1]),
+  );
+  const bought = [trade(2, "purchase", 90, BOX), { ...trade(2, "purchase", 470, `Counter-Strike 2 · 2 ${KEY}s`, "shop") }, trade(6, "purchase", 50, AK, "csfloat"), trade(8, "sale", 9000, KNIFE)];
+  const skins = buildSkins(bought, [{ name: RED, count: 1 }], {}, {}, history);
+  const crafts = valueCrafts(traceCrafts(history, skins, bought), (name) => ({ [AK]: 40, [RED]: 700 })[name] ?? null, 9);
+  eq(crafts.map((c) => [c.kind, c.box, c.cost, c.value, c.diff, c.guessed, c.free]), [
+    ["tradeup", null, 410, 700, 290, true, false], ["opened", BOX, 235, 9000, 8765, false, true], ["opened", BOX, 325, 40, -285, false, false],
+  ]);
+  const opened = crafts.filter((c) => c.kind === "opened");
+  const sum = sumCrafts(opened);
+  eq([sum.count, sum.open, sum.cost, sum.value, sum.diff, sum.won, sum.best.results[0].name], [2, 0, 560, 9040, 8480, 1, KNIFE]);
+  eq(byBox(opened).map((b) => [b.box, b.count, b.diff]), [[BOX, 2, 8480]]);
+  // Ohne Preis zählt nichts mit, ohne Schlüsselkauf ist der Preis geschätzt.
+  const bare = valueCrafts(traceCrafts(history, skins, []), () => null, 9);
+  eq(bare.map((c) => [c.cost, c.value, c.diff, c.guessed]), [[null, null, null, true], [235, 9000, 8765, true], [325, null, null, true]]);
+  eq([sumCrafts(bare).open, sumCrafts([]).best, traceCrafts(null, [], [])], [2, null, []]);
+});
+await test("Rückblick: bester und schlechtester Kauf, Monat und Jahre", () => {
+  const at = (year, month, day) => { const date = new Date(year, month, day); return { date, time: date.getTime() }; };
+  const row = (when, kind, eur, name) => ({ name, kind, eur, source: "market", ...when });
+  const entries = [row(at(2024, 5, 1), "purchase", 100, "A"), row(at(2025, 0, 5), "purchase", 1000, "B"), row(at(2025, 2, 5), "purchase", 300, "C"), row(at(2025, 2, 6), "purchase", 800, "D"), row(at(2026, 0, 2), "sale", 1500, "B")];
+  const skins = buildSkins(entries, [{ name: "A", count: 1 }, { name: "C", count: 1 }]);
+  const review = reviewYear({ entries, cash: [], skins, crafts: [], priceNow: (name) => ({ A: 9999, C: 120 })[name] ?? null, year: 2025, now: new Date(2026, 5, 1) });
+  eq([review.spent, review.earned, review.purchases, review.month.title, review.month.spent], [2100, 0, 3, "März 2025", 1100]);
+  eq([review.best, review.worst].map((d) => [d.skin.name, d.diff, d.sold]), [["B", 500, true], ["C", -180, false]]);
+  eq([review.opened.count, review.tradeups.top, reviewYears(entries, [], [{ time: at(2023, 1, 1).time }])], [0, null, [2026, 2025, 2024, 2023]]);
+});
 await test("Verbleib: endgültige Gründe zuerst, bei mehreren möglichen nur vermutlich", () => {
   const piece = (time, kind) => ({ time: time * DAY, kind, sure: true });
   eq(fatesOf([piece(2, "storage"), piece(9, "tradeup")], [1]), [[{ kind: "tradeup", count: 1, sure: false }]]);
@@ -1006,7 +1064,7 @@ await test("Update: Symbol und Meldung", () => {
   eq(describeUpdate({ phase: "loading", version: "1.2.0", percent: 42 }, idle), { label: "Update auf 1.2.0 wird geladen: 42 %" });
   eq(Boolean(describeUpdate({ phase: "available", version: "1.2.0", failed: true }, idle).note), true);
 });
-await test("Programm und Erweiterung haben dieselbe Version", () => eq([manifest.version, lock.version, lock.packages[""].version], Array(3).fill(program.version)));
+await test("Versionen: Programm überall gleich, Erweiterung nie neuer", () => eq([lock.version, lock.packages[""].version, compareVersions(manifest.version, program.version) <= 0], [program.version, program.version, true]));
 
 lines.push(failed ?`${failed} FEHLGESCHLAGEN` : `ALLE ${lines.length} BESTANDEN`);
 document.getElementById("out").textContent = lines.join("\n");

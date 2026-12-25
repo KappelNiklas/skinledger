@@ -13,7 +13,7 @@ let rerender;
 let setScope;
 
 function todayItems() {
-  return (state.inventory?.items ?? []).map((item) => ({ ...item, now: priceAt(state.prices[item.name], today()) }))
+  return (state.items ?? []).map((item) => ({ ...item, now: priceAt(state.prices[item.name], today()) }))
     .sort((a, b) => (b.now ?? -1) - (a.now ?? -1) || a.name.localeCompare(b.name, "de"));
 }
 
@@ -40,7 +40,7 @@ function summary(items, past) {
 
 /** Statt der Inventarseite nur Treffer, wahlweise von heute oder vom gewählten Tag. */
 export function renderFound(match) {
-  const hasToday = Boolean(state.inventory?.items?.length);
+  const hasToday = Boolean(state.items?.length);
   const day = pastDay();
   const both = hasToday && day !== null;
   const scope = both ? view.scope : hasToday ? "today" : "past";

@@ -87,22 +87,31 @@ const openResult = (sum, title) => ({
 });
 
 /** Zeile mit Bild, die einen Skin öffnet. */
-function skinRow({ icon, color }, name, note, side, onOpen, ...more) {
+export function skinRow({ icon, color }, name, note, side, onOpen, ...more) {
   const button = el("button", { type: "button", className: "mover" }, itemImage(icon, 128, color),
     el("span", { className: "name" }, name, el("small", { textContent: note })), side, ...more);
   button.addEventListener("click", onOpen);
   return button;
 }
 
+/** „12 in Lagereinheiten, 2 am Steam-Markt angeboten“ */
+function storedText() {
+  const places = state.skins.flatMap((skin) => skin.lots).filter((lot) => lot.status === "stored").map((lot) => lot.places);
+  const sum = (place) => places.reduce((n, p) => n + p[place], 0);
+  return [[sum("storage"), "in Lagereinheiten"], [sum("listed"), "am Steam-Markt angeboten"]].filter(([n]) => n).map(([n, text]) => `${num(n)} ${text}`).join(", ");
+}
+
 function renderInventoryResult(items, priced) {
   const top = priced.map((i) => ({ ...i, price: priceAt(state.prices[i.name], today()) })).sort((a, b) => b.price - a.price)[0];
   const count = items.reduce((n, i) => n + i.count, 0);
+  const stored = items.some((i) => i.stored);
   $("inventory-result").replaceChildren(
     el("ul", { className: "result-parts" }, resultRow(openResult(totals(state.skins, state.prices), "Ergebnis seit Kauf"))),
     el("div", { className: "result-side" },
       ...(top ? [el("h4", { textContent: "Wertvollster Artikel" }),
         skinRow(top, top.name, top.count > 1 ? `${num(top.count)} Stück, Preis pro Stück` : "1 Stück", el("b", { className: "result-price", textContent: eur(top.price) }), () => openByName(top.name))] : []),
-      el("p", { className: "result-line" }, "Im Inventar", el("span", {}, el("b", { textContent: `${num(count)} Stück` }), `, ${num(items.length)} verschiedene`))));
+      el("p", { className: "result-line" }, stored ? "Gehört dir" : "Im Inventar", el("span", {}, el("b", { textContent: `${num(count)} Stück` }), `, ${num(items.length)} verschiedene`)),
+      ...(stored ? [el("p", { className: "sub", textContent: `Davon nicht im Inventar: ${storedText()}.` })] : [])));
 }
 
 function renderMovers(range) {
@@ -130,7 +139,7 @@ function renderMovers(range) {
 }
 
 export function renderInventory() {
-  const items = state.inventory?.items;
+  const { items } = state;
   const searchable = Boolean(items?.length || state.past);
   const match = searchable ? searcher($("inventory-search").value) : null;
   $("inventory-finder").hidden = !searchable;
@@ -183,11 +192,15 @@ export function renderInventory() {
 
 // ---------- Skins
 
-function statusText({ status, count, fates, skin }) {
+function statusText({ status, count, fates, places, skin }) {
   const times = count > 1 ? `${num(count)}× ` : "";
   if (status === "gone") {
     const text = fateBadge(fates, skin.name);
     return times + (times && text !== "Trade-Up" ? text[0].toLowerCase() + text.slice(1) : text);
+  }
+  if (status === "stored") {
+    if (places.storage && places.listed) return `${num(count)}× gelagert oder am Markt`;
+    return places.storage ? `${times}${times ? "in" : "In"} Lagereinheit` : `${times}${times ? "am" : "Am"} Markt`;
   }
   const text = { owned: "Im Inventar", sold: "Verkauft", unknown: "Gekauft" }[status];
   return times + (times && status === "owned" ? "im Inventar" : times && status === "sold" ? "verkauft" : text);
@@ -228,7 +241,7 @@ function skinCard({ lot, price, gain }) {
 
 /** Käufe ohne geladenes Inventar stehen mit unter „Nicht mehr da“. */
 const hasOrigin = (lot, origin) => origin === "all" || (origin === "bought" ? lot.buys.length > 0 : lot.got.some((piece) => ORIGINS[origin].includes(piece.kind)));
-const hasStatus = (lot, status) => status === "all" || lot.status === status || (status === "gone" && lot.status === "unknown");
+const hasStatus = (lot, status) => status === "all" || lot.status === status || (status === "gone" && lot.status === "unknown") || (status === "owned" && lot.status === "stored");
 
 /** Leere Ansicht der Suche. Gibt es Treffer unter einem anderen Status, führt ein Knopf dorthin. */
 function nothingInSkins(found) {

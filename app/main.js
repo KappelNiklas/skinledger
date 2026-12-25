@@ -89,10 +89,15 @@ function openWindow() {
   window.setMenuBarVisibility(false);
   const recolor = () => window?.setTitleBarOverlay(windowButtons());
   nativeTheme.on("updated", recolor);
+  // Bei krummer Skalierung wie 125 % öffnet Windows das Fenster ein paar Pixel größer als verlangt.
+  // Ohne Ausgleich würde es mit jedem Start wachsen.
+  const opened = window.getNormalBounds();
+  const extra = { width: opened.width - bounds.width, height: opened.height - bounds.height };
   maximizeLater = Boolean(maximized);
   window.once("ready-to-show", () => background.isHidden() || window.isVisible() || reveal());
   window.on("close", () => {
-    const state = { ...window.getNormalBounds(), maximized: maximizeLater || window.isMaximized() };
+    const now = window.getNormalBounds();
+    const state = { ...now, width: now.width - extra.width, height: now.height - extra.height, maximized: maximizeLater || window.isMaximized() };
     writeFile(dataFile("window.json"), JSON.stringify(state)).catch(console.error);
   });
   background.watch(window);

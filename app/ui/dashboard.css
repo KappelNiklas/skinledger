@@ -166,6 +166,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .result-bar.thin span { border-radius: 3px; }
 .result-side { display: grid; gap: 10px; }
 .result-side .result-line { border-top: 1px solid var(--line); padding-top: 16px; font-size: 16px; }
+.result-side .result-parts .result-line { border: 0; padding: 0; }
+.result-side .result-parts + h4 { padding-top: 18px; border-top: 1px solid var(--line); margin-top: 8px; }
 .result-price { font-family: var(--display); font-size: 24px; font-weight: 700; }
 #inventory-result { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
 #past-result .hero { font-size: clamp(36px, 4vw, 52px); }
@@ -221,7 +223,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 
 .movers { display: grid; }
 .movers li + li { border-top: 1px solid var(--line); }
-.movers .result-bar { grid-column: 2 / 4; }
+.mover .result-bar { grid-column: 2 / 4; }
 .mover .item-image { grid-row: 1 / span 2; }
 .result-side .mover .item-image { grid-row: 1; }
 #movers.single { grid-template-columns: 1fr; }
@@ -292,6 +294,7 @@ button.card:hover:not(:disabled) { background: var(--card); border-color: var(--
 .gain.down { color: var(--down); background: color-mix(in srgb, var(--down) 11%, var(--card)); }
 .gain.flat { font-weight: 500; }
 .badge { display: inline-block; padding: 2px 10px; border-radius: 7px; font-size: 13.5px; font-weight: 600; background: var(--card); color: var(--muted); border: 1px solid var(--line); }
+.badge.stored { color: var(--accent); border-color: currentColor; }
 .badge.owned { background: var(--fill, var(--accent)); color: var(--on-fill, var(--on-accent)); border-color: transparent; }
 .badge.sold { color: var(--text); }
 .card .result-bar { height: 6px; margin: 0 18px 14px; }
@@ -430,7 +433,7 @@ dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; backgrou
   main { margin: 0; padding: 24px 20px 60px; }
   .sidebar { position: sticky; inset: 0 0 auto; width: auto; flex-flow: row wrap; align-items: center; gap: 8px 14px; padding: 10px 20px; border-right: 0; border-bottom: 1px solid var(--line); }
   .brand { padding: 0; }
-  nav { display: flex; }
+  nav { order: 1; width: 100%; display: flex; }
   nav a { padding: 8px 12px; font-size: 16px; }
   .actions { margin: 0 0 0 auto; display: flex; }
   #browser { padding: 0; }
@@ -442,7 +445,6 @@ dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; backgrou
   .brand { gap: 8px; }
   .brand h1 { font-size: 20px; }
   .brand img { width: 32px; height: 32px; }
-  nav { order: 1; width: 100%; }
   nav a { flex: 1; justify-content: center; gap: 8px; padding: 8px 6px; }
   nav svg { width: 19px; height: 19px; }
   .actions { gap: 6px; }
@@ -473,7 +475,7 @@ dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; backgrou
   .mover .item-image, .result-side .mover .item-image { grid-row: 1 / span 3; align-self: start; }
   .mover > .result-gain, .mover > .result-price { grid-column: 2; text-align: left; }
   .mover > .result-gain { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-  .movers .result-bar { grid-column: 2; }
+  .mover .result-bar { grid-column: 2; }
   dialog { padding: 18px 16px; }
   .skin-head { grid-template-columns: 1fr; gap: 14px; }
   .skin-head .item-image { height: 150px; }
@@ -481,6 +483,10 @@ dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; backgrou
   .skin-head h2 { font-size: 26px; }
   .alert-forms { grid-template-columns: 1fr; }
   #skin-alerts { padding: 17px 16px; }
+}
+@media (max-width: 560px) {
+  nav { gap: 2px; }
+  nav a { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 13px; }
 }
 @media (max-width: 500px) {
   /* Mit dem Symbol fürs Update würde die Zeile sonst umbrechen. Das Zeichen steht ja noch da. */

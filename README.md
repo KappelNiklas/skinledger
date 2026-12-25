@@ -9,6 +9,8 @@ Zeigt, was du bei Steam und CSFloat für CS ausgegeben hast und wie sich die Pre
 - **Ausgaben**: eingesetztes eigenes Geld, alle Käufe, Verlauf nach Monat oder Jahr, Ausgaben und Einnahmen pro Monat als Linien, Aufteilung nach Quelle, Verkäufe auf Wunsch. Alle Einträge gibt es als Liste oder als Kacheln, mit Bild, Suche und CSV-Export.
 - **Inventar**: heutiger Wert auf CSFloat, Verlauf über bis zu drei Jahre, Ergebnis seit Kauf, größte Gewinner und Verlierer. Ein Klick ins Diagramm oder ein Datum zeigt, welche Skins an diesem Tag da waren und was sie damals wert waren.
 - **Skins**: jeder Artikel, den du gekauft oder bekommen hast, als Karte mit Kaufpreis, Verkaufspreis, heutigem Preis und Gewinn oder Verlust. Auch Drops, Kisteninhalte und Ertauschtes sind dabei, die Auswahl „Herkunft“ grenzt sie ein. Bei Verschwundenem steht, was daraus wurde. Ein Klick zeigt den ganzen Preisverlauf mit den eigenen Käufen und Verkäufen.
+- **Kisten**: was geöffnete Kisten und Trade-Ups gekostet und gebracht haben, insgesamt, je Kistenart und jede einzeln.
+- **Rückblick**: ein Jahr auf einer Seite, mit teuerstem Monat, bestem und schlechtestem Kauf, bestem Kisteninhalt und Wert des Inventars. Lässt sich als Bild speichern.
 
 Inventar und Skins haben oben eine Suche, die Schreibweise und Reihenfolge nicht genau nimmt („ak47 redline ft“). Im Inventar findet sie auch, was am gewählten früheren Tag da war.
 
@@ -42,13 +44,13 @@ Ein Update ersetzt auch den Ordner der Erweiterung, der Browser benutzt aber bis
 
 Nach dem Neuladen verschwindet der Hinweis von selbst. Aktualisieren geht trotz einer älteren Erweiterung weiter, außer ihr fehlen Berechtigungen oder `BRIDGE` in `bridge.js` passt nicht mehr. Version 0.8.1 und ältere melden sich nie beim Programm. Zu erkennen sind sie daran, dass ein Klick auf das SkinLedger-Symbol eine Webseite öffnet.
 
-Die Version steht in `package.json`, `package-lock.json` und `extension/manifest.json` und muss überall gleich sein, die Tests prüfen das.
+Die Version des Programms steht in `package.json` und `package-lock.json`. Die Erweiterung hat ihre eigene in `extension/manifest.json`. Sie steigt nur, wenn sich am Lesen der Daten etwas ändert, denn jedes Mal muss der Browser neu geladen werden. Neuer als das Programm ist sie nie, die Tests prüfen das.
 
 ### Neue Version veröffentlichen
 
 Der Quellcode ist privat, deshalb liegen die Installer in einem eigenen öffentlichen Repo: `KappelNiklas/skinledger-releases`, eingetragen unter `publish` in `package.json`. Fehlt es, findet das Programm einfach nichts Neues.
 
-1. Version in `package.json`, `package-lock.json` und `extension/manifest.json` erhöhen und die Tests laufen lassen.
+1. Version in `package.json` und `package-lock.json` erhöhen, bei Änderungen an `background.js`, `reader.js`, `popup.js` oder den Dateien zum Laden der Quellen auch in `extension/manifest.json`. Dann die Tests laufen lassen.
 2. `npm run build`. Das veröffentlicht nichts, es legt nur die Dateien in `dist` ab.
 3. Auf der GitHub-Seite des Repos „Releases“ und „Draft a new release“ wählen. Als Tag `v` und die Version eintragen, zum Beispiel `v1.2.0`, und den Tag neu anlegen.
 4. `SkinLedger-Setup.exe`, `SkinLedger-Setup.exe.blockmap` und `latest.yml` aus `dist` hochladen, alle aus demselben Build und mit unveränderten Namen.
@@ -132,7 +134,7 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - Das Inventardiagramm hat zwei Ansichten. „Wie es war“ zeigt, was an jedem Tag wirklich im Inventar lag. „Nur heutige Artikel“ zeigt, was die heute vorhandenen Artikel früher wert waren.
 - Dollarpreise werden mit dem EZB-Kurs des jeweiligen Tages umgerechnet. CSFloat-Verläufe reichen höchstens bis 2020 zurück.
 - Pro Artikel gibt es einen Preis. Float, Sticker und Doppler-Phasen zählen nicht extra. Die Verkaufsgebühr von CSFloat (2 %) ist beim heutigen Wert nicht abgezogen, unter „Skins“ steht, wie viel das wäre.
-- Artikel in Lagereinheiten und solche, die gerade zum Verkauf stehen, liefert Steam nicht mit dem Inventar. Sie stehen deshalb unter „Nicht mehr da“.
+- Artikel in Lagereinheiten und solche, die gerade zum Verkauf stehen, liefert Steam nicht mit dem Inventar. SkinLedger liest sie aus dem Inventarverlauf und zählt sie mit: eingelagert und nicht wieder herausgeholt, angeboten und weder verkauft noch zurückgezogen. Angebotenes zählt nur, wenn die Marktverkäufe vollständig geladen sind.
 - Bis zu sechs Preisverläufe laden gleichzeitig. CSFloat erlaubt etwa 500 Abrufe pro Tag, was dann noch fehlt, kommt beim nächsten Mal.
 
 ## Wie das Inventar von früher entsteht
@@ -140,7 +142,8 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 Steam nennt nur Zu- und Abgänge, keine früheren Bestände. SkinLedger rechnet deshalb vom heutigen Inventar rückwärts (`stock.js`): Was an einem Tag dazukam, war vorher nicht da, was wegging, war vorher noch da.
 
 - Getauschte Artikel stehen bei Steam doppelt im Verlauf: beim Trade („You traded with …“) und noch einmal ohne Handelspartner („Traded“), wenn nach sieben Tagen der Handelsschutz endet. Der zweite Eintrag zählt nicht, wenn derselbe Artikel mindestens sechs Tage vorher aus einem Trade kam.
-- Fehlt im Verlauf ein Abgang, etwa bei Lagereinheiten, lässt sich nicht sagen, wie lange ein Artikel da war. Solche Stücke fehlen in früheren Beständen, die Tagesansicht nennt ihre Zahl.
+- Einlagern und Anbieten zählt nicht als Abgang, solange das Stück noch da ist.
+- Fehlt im Verlauf ein Abgang, lässt sich nicht sagen, wie lange ein Artikel da war. Solche Stücke fehlen in früheren Beständen, die Tagesansicht nennt ihre Zahl.
 - Gerechnet wird nur mit einem Inventar, das beim selben Aktualisieren geladen wurde wie der Verlauf.
 - Namen von Handelspartnern werden weder gespeichert noch angezeigt.
 
@@ -151,7 +154,15 @@ Steam nennt nur Zu- und Abgänge, keine früheren Bestände. SkinLedger rechnet 
 - Sagt ein Text nichts, zählt die Zusammensetzung: Zehn oder fünf Skins weg und einer dazu ist ein Trade-Up. Dann steht „vermutlich“ dabei.
 - Steam nennt nur Artikelnamen, keine einzelnen Exemplare. Kommen für gleichnamige Stücke mehrere Gründe in Frage, steht ebenfalls „vermutlich“ dabei.
 - Was nicht gekauft wurde, ist ein eigener Posten ohne Kaufpreis. Verkäufe zählen zuerst zu den Käufen, so ändern Drops und Kisteninhalte nichts am Ergebnis.
-- Ob etwas noch in einer Lagereinheit liegt, verrät Steam nicht. Texte für Charms, Patches und Terminals sind nicht belegt.
+- Ob etwas noch in einer Lagereinheit liegt, verrät Steam nicht direkt. Belegt ist nur der Text fürs Einlagern. Kommt derselbe Artikel später mit einem unbekannten Text zurück, gilt er als herausgeholt. Texte für Charms, Patches und Terminals sind nicht belegt.
+
+## Wie die Bilanz von Kisten und Trade-Ups entsteht
+
+`crafts.js` nimmt jedes Ereignis, bei dem eine Kiste geöffnet oder ein Trade-Up gemacht wurde, und rechnet Ergebnis minus Einsatz.
+
+- Kisten und Skins zählen mit ihrem Kaufpreis, zuerst Gekauftes zuerst. Nicht gekaufte Kisten zählen mit 0 €, nicht gekaufte Skins im Trade-Up mit ihrem Preis an dem Tag.
+- Schlüssel kommen aus den Käufen im Steam-Shop. Fehlt der passende, gilt der Preis des zeitlich nächsten Schlüsselkaufs, ganz ohne Schlüsselkauf 2,35 €.
+- Das Ergebnis zählt mit dem Erlös, falls es verkauft wurde, sonst mit dem heutigen Preis. Fehlt ein Preis, zählt die ganze Öffnung nicht mit, die Seite nennt ihre Zahl.
 
 ## Tests
 

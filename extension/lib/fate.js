@@ -34,7 +34,8 @@ const LOSSES = [
   [/^Name Tag applied/i, (name) => (name === "Name Tag" ? "applied" : null)],
   [/^(?:Sticker|Name Tag) removed/i, () => null],
   [/^Moved to Storage/i, () => "storage"],
-  [/^(?:You listed|Listed on|Created listing|You sold|Sold on)/i, () => "listed"],
+  [/^(?:You listed|Listed on|Created listing)/i, () => "listed"],
+  [/^(?:You sold|Sold on)/i, () => "sold"],
   [/^(?:You traded with|Traded\b)/i, (name, gained) => (gained.length ? "swapped" : "given")],
   [/\bas Gift/i, () => "given"],
   [/^(?:You deleted|Deleted|Destroyed)/i, () => "deleted"],
@@ -54,22 +55,27 @@ function guessLoss(name, about, items, shape) {
   return /^Used\b/i.test(about) ? "used" : "unclear";
 }
 
-/** Nimmt das letzte Stück mit einem dieser Gründe wieder heraus. */
+/** Nimmt das letzte Stück mit einem dieser Gründe wieder heraus und liefert es. */
 function undo(list, kinds) {
   const at = list?.findLastIndex((piece) => kinds.includes(piece.kind)) ?? -1;
-  if (at >= 0) list.splice(at, 1);
-  return at >= 0;
+  return at >= 0 ? list.splice(at, 1)[0] : null;
 }
+
+/** Woher etwas bei diesem Ereignis kam: "opened", "tradeup", "drop" und so weiter. */
+export const originOf = (about, gained, gone) => ORIGINS.find(([test]) => test.test(about))?.[1] ?? shapeOf(gained, gone) ?? "unclear";
 
 /**
  * Jedes Stück, das kam oder ging, einzeln und älteste zuerst: { got, lost }, beides Map(Name -> Stücke).
- * `got`: { name, time, kind, other }, `other` nennt die Kiste. `lost` hat zusätzlich `sure`, dort
- * nennt `other`, was aus der Kiste oder dem Trade-Up kam.
+ * `got`: { name, time, kind, other, event }, `other` nennt die Kiste, `event` ist die Stelle im
+ * Verlauf. `lost` hat zusätzlich `sure`, dort nennt `other`, was aus der Kiste oder dem Trade-Up kam.
+ * `stored`: Map(Name -> [{ event, change }]) mit allem, was in Lagereinheiten ging oder zurückkam.
  */
 export function itemMoves(history) {
   const got = new Map();
   const lost = new Map();
-  if (!history?.events?.length) return { got, lost };
+  const stored = new Map();
+  if (!history?.events?.length) return { got, lost, stored };
+  const store = (name, event, change) => stored.set(name, [...(stored.get(name) ?? []), { event, change }]);
   const add = (map, count, piece) => map.set(piece.name, [...(map.get(piece.name) ?? []), ...Array(count).fill(piece)]);
   // Ohne die doppelten Einträge am Ende des Handelsschutzes, siehe realEvents.
   const real = realEvents(history.events).events;
@@ -79,13 +85,15 @@ export function itemMoves(history) {
     const gained = items.filter((item) => item.change > 0);
     const gone = items.filter((item) => item.change < 0);
     const shape = shapeOf(gained, gone);
-    const origin = ORIGINS.find(([test]) => test.test(about))?.[1] ?? shape ?? "unclear";
+    const origin = originOf(about, gained, gone);
     const box = origin === "opened" ? gone.find((item) => !/\bKey$/.test(item.name))?.name ?? null : null;
     for (const { name, change } of gained) {
       let count = change;
       const back = RETURNED.test(about) ? ["listed"] : ROLLED_BACK.test(about) ? ["given", "swapped"] : origin === "unclear" ? ["storage"] : [];
-      while (count && back.length && undo(lost.get(name), back)) count--;
-      if (count && !RETURNED.test(about) && !ROLLED_BACK.test(about)) add(got, count, { name, time, kind: origin, other: box });
+      for (let piece; count && back.length && (piece = undo(lost.get(name), back)); count--) {
+        if (piece.kind === "storage") store(name, i, 1);
+      }
+      if (count && !RETURNED.test(about) && !ROLLED_BACK.test(about)) add(got, count, { name, time, kind: origin, other: box, event: i });
     }
     const rule = LOSSES.find(([test]) => test.test(about))?.[1];
     for (const { name, change } of gone) {
@@ -95,10 +103,13 @@ export function itemMoves(history) {
       }
       const kind = rule ? rule(name, gained) : guessLoss(name, about, raw, shape);
       const result = ["opened", "tradeup"].includes(kind) && gained.length === 1 ? gained[0].name : null;
-      if (kind) add(lost, -change, { name, time, kind, sure: Boolean(rule), other: result });
+      // Der Verkauf folgt auf ein Angebot, das Stück ging aber nur einmal weg.
+      if (kind === "sold") for (let n = change; n < 0; n++) undo(lost.get(name), ["listed"]);
+      if (kind === "storage") store(name, i, change);
+      if (kind) add(lost, -change, { name, time, kind, sure: Boolean(rule), other: result, event: i });
     }
   }
-  return { got, lost };
+  return { got, lost, stored };
 }
 
 /** Streicht zu jedem Geschäft den zeitlich nächsten Zu- oder Abgang, der dazu passt. */
@@ -124,7 +135,7 @@ export const notBought = (pieces = [], buys) =>
 
 /** Abgänge, die nicht als Verkauf bekannt sind. */
 export const notSold = (pieces = [], sales) =>
-  without(pieces, sales, { market: ["listed", "unclear"], csfloat: ["given", "swapped", "unclear"] });
+  without(pieces, sales, { market: ["sold", "listed", "unclear"], csfloat: ["given", "swapped", "unclear"] });
 
 /** Eingelagertes und Angebotenes kann zurückgekommen und erst danach verbraucht worden sein. */
 const RANK = { listed: 1, unclear: 2, storage: 3 };
@@ -162,6 +173,7 @@ const FATES = {
   given: ["Abgegeben", "per Trade abgegeben"],
   storage: ["Eingelagert", "in eine Lagereinheit gelegt"],
   listed: ["Am Markt", "am Steam-Markt angeboten"],
+  sold: ["Verkauft", "am Steam-Markt verkauft"],
   deleted: ["Gelöscht", "gelöscht"],
   used: ["Verbraucht", "verbraucht"],
   unclear: ["Nicht mehr da", "Verbleib unklar"],

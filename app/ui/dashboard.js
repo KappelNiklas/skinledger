@@ -1,6 +1,7 @@
 import { SOURCES, forgetMarks, toCash, toEntries } from "./lib/ledger.js";
 import { buildSeries, converter, isCheap, isFresh, isStale } from "./lib/prices.js";
-import { buildSkins } from "./lib/portfolio.js";
+import { traceCrafts } from "./lib/crafts.js";
+import { allItems, buildSkins } from "./lib/portfolio.js";
 import { buildPast } from "./lib/stock.js";
 import { SourceError, pool } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
@@ -14,6 +15,8 @@ import { initAccentPicker } from "./theme.js";
 import { initChristmas, restChristmas } from "./christmas.js";
 import { initUpdate } from "./update.js";
 import { initAlerts } from "./view-alerts.js";
+import { initCrafts, renderCrafts } from "./view-crafts.js";
+import { initReview, renderReview } from "./view-review.js";
 import { initSkins, openByName, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
 
 const PRICE_KEY = "float:";
@@ -28,13 +31,15 @@ const state = {
   ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, task: null, offline: false, guide: false, mode: "spent", entriesView: "list",
   // Verkaufsverläufe in Dollar wie gespeichert, daraus berechnete Preise in Euro für die Anzeige.
   rawPrices: {}, prices: {},
-  entries: [], cash: [], skins: [],
+  entries: [], cash: [], skins: [], crafts: [],
+  // Inventar samt Lagereinheiten und Angeboten am Markt, siehe allItems. null, solange es fehlt.
+  items: null,
   // Frühere Bestände, siehe buildPast. null, solange der Inventarverlauf fehlt.
   past: null,
   // Nach wie vielen Tagen von selbst aktualisiert wird und wann es zuletzt versucht wurde.
   autoSync: DEFAULT_DAYS, triedAt: null,
 };
-const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: renderSkins };
+const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: renderSkins, kisten: renderCrafts, rueckblick: renderReview };
 const activeView = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "ausgaben");
 let syncing = false;
 /** Was beim Verbinden mit dem Browser als Erstes zu klären ist, siehe `greet`. */
@@ -121,8 +126,11 @@ function rebuild() {
   state.entries = toEntries(state.ledger, state.rates);
   state.cash = toCash(state.ledger, state.rates);
   const both = (field) => ({ ...state.ledger.csfloat?.[field], ...state.ledger.market?.[field] });
-  state.skins = buildSkins(state.entries, state.inventory?.items, both("icons"), both("colors"), state.history, state.inventory?.floatPrices);
-  state.past = buildPast(state.history, state.inventory?.floatPrices);
+  state.skins = buildSkins(state.entries, state.inventory?.items, both("icons"), both("colors"), state.history, state.inventory?.floatPrices,
+    { allSales: Boolean(state.ledger.market?.syncedAt && !state.ledger.market.error) });
+  state.items = allItems(state.inventory?.items, state.skins);
+  state.past = buildPast(state.history, state.inventory?.floatPrices, state.skins);
+  state.crafts = traceCrafts(state.history, state.skins, state.entries);
   toEur = converter(state.rates);
   state.prices = {};
   for (const name of new Set([...state.skins.map((s) => s.name), ...(state.past?.looks.keys() ?? [])])) updateSeries(name);
@@ -434,6 +442,8 @@ async function start() {
   const saved = await store.all();
   initSpending(state, () => store.set({ mode: state.mode, entriesView: state.entriesView }));
   initSkins(state, refreshPrice);
+  initCrafts(state);
+  initReview(state);
   Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
   for (const [key, raw] of Object.entries(saved)) {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;

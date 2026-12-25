@@ -21,7 +21,7 @@ export const pastDay = () => (state.past ? clampDay(view.day ?? today() - DEFAUL
 /** Bestände an diesen Tagen. Für heute gilt das zuletzt geladene Inventar. */
 function stocks(days) {
   const past = stockOn(days, state.past.counts, state.past.events);
-  if (past.at(-1).day === today() && state.inventory?.items) past.at(-1).stock = new Map(state.inventory.items.map((i) => [i.name, i.count]));
+  if (past.at(-1).day === today() && state.items) past.at(-1).stock = new Map(state.items.map((i) => [i.name, i.count]));
   return past;
 }
 

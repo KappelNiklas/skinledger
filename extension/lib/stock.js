@@ -88,17 +88,25 @@ export function stockOn(days, counts, events) {
  * Ergebnis: `events` sind die echten Zu- und Abgänge verkäuflicher Artikel bis dahin, `counts`
  * der Bestand am Ende, `looks` Bild und Farbe je Artikel (Map), `first` der erste Tag.
  * `unclear` zählt Stücke, die der Verlauf kommen, aber nicht wieder gehen sah.
+ *
+ * Mit `skins` (siehe buildSkins) bleibt Eingelagertes und Angebotenes im Bestand: Es gehört dem
+ * Nutzer ja weiter, nur Steam führt es als Abgang.
  */
-export function buildPast(history, floatPrices = {}) {
+export function buildPast(history, floatPrices = {}, skins = []) {
   if (!history?.events.length || !history.stock) return null;
   const { at, items } = history.stock;
   const counts = Object.fromEntries(items.map((i) => [i.name, i.count]));
   // Medaillen, Lagereinheiten und Ähnliches zeigt SkinLedger auch im heutigen Inventar nicht.
+  for (const { name, stored } of skins) if (stored) counts[name] = (counts[name] ?? 0) + stored;
+  const still = new Map();
+  for (const { name, still: moves } of skins) {
+    for (const { event, change } of moves) still.set(`${event}|${name}`, (still.get(`${event}|${name}`) ?? 0) + change);
+  }
   const looks = new Map(Object.entries(history.looks).filter(([name, look]) => look.sellable || floatPrices[name] || counts[name]));
   for (const { name, icon, color } of items) looks.set(name, { icon, color });
   const events = realEvents(history.events).events
+    .map((e, index) => ({ time: e.time, items: e.items.map((i) => ({ ...i, change: i.change - (still.get(`${index}|${i.name}`) ?? 0) })).filter((i) => i.change && looks.has(i.name)) }))
     .filter((e) => e.time <= at)
-    .map((e) => ({ time: e.time, items: e.items.filter((i) => looks.has(i.name)) }))
     .filter((e) => e.items.length);
   if (!events.length) return null;
   const back = rewinder(counts, events);
