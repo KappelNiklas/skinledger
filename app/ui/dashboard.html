@@ -22,6 +22,7 @@
     <button type="button" id="music" class="quiet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.5z"/><path class="waves" d="M15.5 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/><path class="mute" d="m16 9.500 5 5M21 9.500l-5 5"/></svg><span id="music-text"></span></button>
     <button type="button" id="sync">Aktualisieren</button>
     <button type="button" id="open-settings" class="quiet">Einstellungen</button>
+    <p id="browser" role="status"><i></i><span id="browser-text"></span></p>
   </div>
 </div>
 
@@ -34,7 +35,8 @@
 
   <section id="empty" hidden>
     <h2>Noch keine Daten</h2>
-    <p>Melde dich in diesem Browser bei <a href="https://steamcommunity.com/market" target="_blank" rel="noreferrer">steamcommunity.com</a> und <a href="https://store.steampowered.com" target="_blank" rel="noreferrer">store.steampowered.com</a> an und trage unter „Einstellungen“ deinen CSFloat-Key ein. Klicke dann auf „Aktualisieren“.</p>
+    <p>SkinLedger liest deine Daten über die Browser-Erweiterung. Sie muss installiert und der Browser offen sein, was sie dort schon gespeichert hat, kommt dann von selbst hierher.</p>
+    <p>Fängst du neu an? Melde dich in diesem Browser bei <a href="https://steamcommunity.com/market" target="_blank" rel="noreferrer">steamcommunity.com</a> und <a href="https://store.steampowered.com" target="_blank" rel="noreferrer">store.steampowered.com</a> an und trage unter „Einstellungen“ deinen CSFloat-Key ein. Klicke dann auf „Aktualisieren“.</p>
   </section>
 
   <div class="view" id="view-ausgaben" hidden>
@@ -68,6 +70,16 @@
       </div>
       <div class="chart" id="chart"></div>
       <details><summary>Als Tabelle anzeigen</summary><div class="scroll numbers" id="chart-table"></div></details>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h3>Ausgaben und Einnahmen pro Monat</h3>
+        <ul class="legend"><li><i class="spent"></i>Ausgaben</li><li><i class="earned"></i>Einnahmen</li></ul>
+      </div>
+      <p class="sub">Alle Käufe abzüglich Erstattungen und alle Verkäufe nach Gebühren.</p>
+      <div class="chart" id="flow"></div>
+      <details><summary>Als Tabelle anzeigen</summary><div class="scroll numbers" id="flow-table"></div></details>
     </section>
 
     <section>
@@ -184,6 +196,14 @@
     </div>
     <div class="finder">
       <div class="search-field"><input id="skin-search" type="search" placeholder="Skins durchsuchen" aria-label="Skins durchsuchen" autocomplete="off" spellcheck="false"></div>
+      <select id="skin-origin" aria-label="Herkunft">
+        <option value="all">Jede Herkunft</option>
+        <option value="bought">Gekauft</option>
+        <option value="opened">Kisteninhalt</option>
+        <option value="drop">Drop oder Belohnung</option>
+        <option value="tradeup">Aus Trade-Up</option>
+        <option value="trade">Ertauscht</option>
+      </select>
       <select id="skin-sort" aria-label="Sortierung">
         <option value="price">Teuerste zuerst</option>
         <option value="up">Größter Gewinn</option>
@@ -231,7 +251,7 @@
   <div class="chart" id="skin-chart"></div>
   <ul class="legend" id="skin-legend"></ul>
   <p class="sub" id="skin-note"></p>
-  <details id="skin-trades-box" open><summary>Deine Käufe und Verkäufe</summary><div class="scroll"><table id="skin-trades"></table></div></details>
+  <details id="skin-trades-box" open><summary>Was damit passiert ist</summary><div class="scroll"><table id="skin-trades"></table></div></details>
   <details><summary>Verlauf als Tabelle anzeigen</summary><div class="scroll numbers" id="skin-table"></div></details>
   <p><a id="skin-link" target="_blank" rel="noreferrer">Bei CSFloat ansehen</a></p>
 </dialog>
@@ -243,7 +263,7 @@
     <section>
       <h3><label for="key">CSFloat-API-Key</label></h3>
       <input id="key" type="password" autocomplete="off" spellcheck="false" autofocus>
-      <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er bleibt in diesem Browser und geht nur an csfloat.com.</p>
+      <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er wird auf diesem Rechner verschlüsselt gespeichert und geht nur an csfloat.com.</p>
       <div class="row">
         <button value="save">Key speichern</button>
         <button value="cancel" class="quiet" formnovalidate>Abbrechen</button>
@@ -261,7 +281,7 @@
     </section>
     <section>
       <h3>Daten</h3>
-      <p class="hint">„Aktualisieren“ lädt nur, was neu dazugekommen ist. Fehlt etwas, lade die Käufe und Verkäufe noch einmal ganz. Der <a href="test.html">Datentest</a> zeigt, was jede Quelle liefert.</p>
+      <p class="hint">„Aktualisieren“ lädt nur, was neu dazugekommen ist. Fehlt etwas, lade die Käufe und Verkäufe noch einmal ganz. Was jede Quelle liefert, zeigt der Datentest. Du findest ihn im Browser hinter dem SkinLedger-Symbol.</p>
       <div class="row">
         <button type="button" id="reload-all" class="quiet">Käufe und Verkäufe neu laden</button>
         <button type="button" id="wipe" class="quiet danger">Gespeicherte Daten und Key löschen</button>

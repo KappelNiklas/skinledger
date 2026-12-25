@@ -284,6 +284,25 @@ export function analyze(entries, period, now = new Date(), cash = []) {
   };
 }
 
+/**
+ * Ausgaben (Käufe abzüglich Erstattungen) und Einnahmen (Verkäufe nach Gebühren) je Monat, über
+ * alle Quellen. Derselbe Zeitraum wie bei `analyze`, aber nie zu Jahren zusammengefasst.
+ */
+export function monthlyFlow(entries, period, now = new Date(), cash = []) {
+  const { from, to } = periodRange(period, [...entries, ...cash], now);
+  const months = Array.from({ length: to - from + 1 }, (_, i) => {
+    const [year, month] = [Math.floor((from + i) / 12), (from + i) % 12];
+    return { year, month, label: MONTHS[month], title: `${MONTHS_LONG[month]} ${year}`, spent: 0, earned: 0 };
+  });
+  for (const e of entries) {
+    const month = e.eur !== null && months[monthIndex(e.date) - from];
+    if (!month) continue;
+    if (e.kind === "sale") month.earned += e.eur;
+    else month.spent += e.kind === "refund" ? -e.eur : e.eur;
+  }
+  return months;
+}
+
 const KIND_NAMES = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung" };
 
 export function toCsv(entries) {

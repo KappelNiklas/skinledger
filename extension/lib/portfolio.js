@@ -1,3 +1,4 @@
+import { fatesOf, itemMoves, notBought, notSold } from "./fate.js";
 import { priceAt, today } from "./prices.js";
 
 export const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
@@ -5,15 +6,19 @@ export const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) 
 /**
  * Ordnet Käufe und Verkäufe je Artikelname zu. Verkauft gilt zuerst, was zuerst gekauft
  * wurde; was noch im Inventar liegt, sind die jüngsten übrigen Käufe. Käufe, die weder
- * verkauft wurden noch im Inventar liegen, sind weg (geöffnet, aufgeklebt, vertauscht).
+ * verkauft wurden noch im Inventar liegen, sind weg. Was aus ihnen wurde, steht in `fates`.
  *
- * Jeder Skin bekommt daraus bis zu drei Posten (`lots`): Bestand, Verkauftes und
- * Verschwundenes. So steht neben einem Kaufpreis nie der Verkauf eines anderen Stücks.
+ * Aus dem Inventarverlauf `history` kommt dazu, was nie gekauft wurde: Drops, Kisteninhalte,
+ * Ertauschtes. Es zählt erst, wenn alle Käufe zugeordnet sind, und ändert so nichts am Ergebnis.
+ *
+ * Jeder Skin bekommt daraus Posten (`lots`): Bestand, Verkauftes und Verschwundenes, die beiden
+ * letzten getrennt nach gekauft und nicht gekauft (`free`). So steht neben einem Kaufpreis nie
+ * der Verkauf eines anderen Stücks. `got` und `lost` eines Skins sind Zu- und Abgänge ohne Geschäft.
  */
-export function buildSkins(entries, items, icons = {}, colors = {}) {
+export function buildSkins(entries, items, icons = {}, colors = {}, history = null, floatPrices = {}) {
   const skins = new Map();
   const get = (name) => {
-    if (!skins.has(name)) skins.set(name, { name, icon: icons[name] ?? null, color: colors[name] ?? null, owned: 0, buys: [], sales: [] });
+    if (!skins.has(name)) skins.set(name, { name, icon: icons[name] ?? null, color: colors[name] ?? null, owned: 0, buys: [], sales: [], got: [], lost: [] });
     return skins.get(name);
   };
   for (const item of items ?? []) {
@@ -27,34 +32,54 @@ export function buildSkins(entries, items, icons = {}, colors = {}) {
     if (e.kind === "purchase") get(e.name).buys.push(e);
     else if (e.kind === "sale") get(e.name).sales.push(e);
   }
+  const moves = itemMoves(history);
+  for (const [name, pieces] of moves.got) {
+    // Medaillen und andere unverkäufliche Artikel zeigt SkinLedger nirgends.
+    const look = history.looks?.[name];
+    if (!pieces.length || !(skins.has(name) || look?.sellable || floatPrices[name])) continue;
+    const skin = get(name);
+    skin.icon ??= look?.icon ?? null;
+    skin.color ??= look?.color ?? null;
+  }
   for (const skin of skins.values()) {
+    skin.got = notBought(moves.got.get(skin.name), skin.buys);
+    skin.lost = notSold(moves.lost.get(skin.name), skin.sales);
     skin.buys.sort((a, b) => a.time - b.time);
     skin.sales.sort((a, b) => a.time - b.time);
     // Ein Verkauf kann nur etwas verbrauchen, das vorher gekauft wurde.
     const left = [...skin.buys];
     const pairs = [];
+    const freeSales = [];
     for (const sale of skin.sales) {
       if (left.length && left[0].time <= sale.time) pairs.push({ buy: left.shift(), sale });
+      else freeSales.push(sale);
     }
     const held = skin.owned ? left.slice(-skin.owned) : [];
     const gone = left.slice(0, left.length - held.length);
+    // Ebenso bei Stücken ohne Kauf: Die ältesten sind verkauft, die jüngsten noch da.
+    const rest = [...skin.got];
+    const freeSold = rest.splice(0, freeSales.length);
+    const freeHeld = rest.splice(Math.max(0, rest.length - (skin.owned - held.length)));
     skin.lots = [];
-    if (skin.owned) skin.lots.push(lot(skin, "owned", skin.owned, held, []));
-    // Ist zu keinem Verkauf ein Kauf bekannt, bleibt der Kaufpreis offen.
+    if (skin.owned) skin.lots.push(lot(skin, "owned", skin.owned, held, [], { got: freeHeld }));
     if (pairs.length) skin.lots.push(lot(skin, "sold", pairs.length, pairs.map((p) => p.buy), pairs.map((p) => p.sale)));
-    else if (skin.sales.length) skin.lots.push(lot(skin, "sold", skin.sales.length, [], skin.sales));
+    if (freeSales.length) skin.lots.push(lot(skin, "sold", freeSales.length, [], freeSales, { got: freeSold, free: true }));
     // Ohne geladenes Inventar lässt sich nicht sagen, was noch da ist.
-    if (gone.length) skin.lots.push(lot(skin, items ? "gone" : "unknown", gone.length, gone, []));
+    if (!items && gone.length) skin.lots.push(lot(skin, "unknown", gone.length, gone, []));
+    if (!items) continue;
+    const first = Math.min(...[...skin.buys, ...skin.got].map((e) => e.time));
+    const [fates, freeFates] = fatesOf(skin.lost, [gone.length, rest.length], first);
+    if (gone.length) skin.lots.push(lot(skin, "gone", gone.length, gone, [], { fates }));
+    if (rest.length) skin.lots.push(lot(skin, "gone", rest.length, [], [], { got: rest, free: true, fates: freeFates }));
   }
-  // Ohne Kauf und ohne Bestand (nur verkauft, etwa ein Drop) gibt es nichts zu verfolgen.
-  return [...skins.values()].filter((s) => s.owned || s.buys.length);
+  return [...skins.values()].filter((s) => s.lots.length);
 }
 
 /** Preise eines Postens gelten pro Stück, Verkäufe nach Gebühren. */
-function lot(skin, status, count, buys, sales) {
+function lot(skin, status, count, buys, sales, { got = [], free = false, fates = [] } = {}) {
   const paid = average(buys.map((e) => e.eur));
   const soldFor = average(sales.map((e) => e.eur));
-  return { skin, status, count, buys, sales, paid, soldFor, last: Math.max(0, ...[...buys, ...sales].map((e) => e.time)) };
+  return { skin, status, count, buys, sales, got, free, fates, paid, soldFor, last: Math.max(0, ...[...buys, ...sales, ...got].map((e) => e.time)) };
 }
 
 /**

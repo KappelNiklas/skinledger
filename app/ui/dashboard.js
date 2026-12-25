@@ -1,25 +1,26 @@
-import { SOURCES, forgetMarks, syncHistory, syncInventory, syncRates, syncSource, toCash, toEntries } from "./lib/ledger.js";
-import { buildSeries, converter, isCheap, isFresh, isStale, loadPrice } from "./lib/prices.js";
+import { SOURCES, forgetMarks, toCash, toEntries } from "./lib/ledger.js";
+import { buildSeries, converter, isCheap, isFresh, isStale } from "./lib/prices.js";
 import { buildSkins } from "./lib/portfolio.js";
 import { buildPast } from "./lib/stock.js";
-import { blockedSites, needsReload, openExtensionPage } from "./lib/install.js";
 import { SourceError, pool } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
+import { NO_BROWSER, browserReady, browserStatus, clearBrowser, installState, loadPrice, onBrowserStatus, openExtensionPage, savedInBrowser, syncHistory, syncInventory, syncRates, syncSource } from "./browser.js";
+import { store } from "./store.js";
 import { initSpending, renderSpending } from "./view-spending.js";
 import { initAccentPicker } from "./theme.js";
 import { initChristmas } from "./christmas.js";
 import { initSkins, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
 
-const store = chrome.storage.local;
 const PRICE_KEY = "float:";
-/** Daten von vor Version 0.5.0 lassen sich nicht mehr anzeigen und werden beim Öffnen neu geladen. */
 const SCHEMA = 5;
+/** Gesetzt, wenn die alten Daten im Browser noch gelöscht werden müssen, siehe `wipe`. */
+const CLEAR_KEY = "clearBrowser";
 /** CSFloat begrenzt die Abrufe pro Tag, nicht pro Sekunde. Pausen dazwischen würden nichts sparen. */
 const PRICES_AT_ONCE = 6;
 const RENDER_EVERY_MS = 4000;
 
 const state = {
-  ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, mode: "spent", entriesView: "list",
+  ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, offline: false, mode: "spent", entriesView: "list",
   // Verkaufsverläufe in Dollar wie gespeichert, daraus berechnete Preise in Euro für die Anzeige.
   rawPrices: {}, prices: {},
   entries: [], cash: [], skins: [],
@@ -29,6 +30,8 @@ const state = {
 const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: renderSkins };
 const activeView = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "ausgaben");
 let syncing = false;
+/** Was beim Verbinden mit dem Browser als Erstes zu klären ist, siehe `greet`. */
+let greeting = Promise.resolve();
 let pricing = false;
 /** Laufende Abrufe je Artikel, damit keiner doppelt lädt. */
 const fetching = new Map();
@@ -44,12 +47,19 @@ function renderStatus() {
   if (state.history?.error) problems.push(problem("Inventarverlauf", state.history.error));
   if (state.ratesError) problems.push(problem("Wechselkurse", state.ratesError));
   if (state.priceError) problems.push(problem("Preisverläufe", state.priceError));
+  if (state.offline) problems.unshift(problem("Browser", NO_BROWSER));
+  if (browserStatus().blocked) {
+    problems.unshift(problem("Browser", "Ein anderes Programm belegt die Verbindung zur Erweiterung. Starte den Rechner neu und öffne SkinLedger dann noch einmal."));
+  }
+  if (browserStatus().tooOld) {
+    problems.unshift(problem("Browser", "Programm und Erweiterung haben nicht dieselbe Version. Bringe beide auf den neuesten Stand."));
+  }
   if (state.outdated || state.blocked.length) {
     const text = state.outdated
-      ? "Es gibt eine neue Version. Klicke auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil und öffne SkinLedger dann neu. "
-      : `Brave erlaubt SkinLedger den Zugriff auf ${state.blocked.join(", ")} nicht. Stelle auf der Erweiterungsseite unter „Details“ den Websitezugriff auf „Auf allen Websites“. `;
+      ? "Es gibt eine neue Version der Erweiterung. Klicke auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil. "
+      : `Der Browser erlaubt SkinLedger den Zugriff auf ${state.blocked.join(", ")} nicht. Stelle auf der Erweiterungsseite unter „Details“ den Websitezugriff auf „Auf allen Websites“. `;
     const open = el("button", { type: "button", className: "quiet", textContent: "Erweiterungsseite öffnen" });
-    open.addEventListener("click", openExtensionPage);
+    open.addEventListener("click", () => openExtensionPage().catch(console.error));
     const item = problem(state.outdated ? "Neu laden nötig" : "Kein Zugriff", text);
     item.append(open);
     problems.unshift(item);
@@ -76,7 +86,7 @@ function rebuild() {
   state.entries = toEntries(state.ledger, state.rates);
   state.cash = toCash(state.ledger, state.rates);
   const both = (field) => ({ ...state.ledger.csfloat?.[field], ...state.ledger.market?.[field] });
-  state.skins = buildSkins(state.entries, state.inventory?.items, both("icons"), both("colors"));
+  state.skins = buildSkins(state.entries, state.inventory?.items, both("icons"), both("colors"), state.history, state.inventory?.floatPrices);
   state.past = buildPast(state.history, state.inventory?.floatPrices);
   toEur = converter(state.rates);
   state.prices = {};
@@ -122,20 +132,22 @@ async function refreshPrice(name) {
 
 /**
  * Lädt fehlende oder veraltete Preisverläufe, mehrere gleichzeitig: das Inventar zuerst, dann früher
- * Gekauftes, zuletzt was nur im Inventarverlauf vorkommt. Bei Letzterem zählen nur vergangene
- * Tage, deshalb reicht einmal.
+ * Gekauftes, zuletzt was nie gekauft wurde und nicht mehr da ist. Bei Letzterem zählen nur
+ * vergangene Tage, deshalb reicht einmal.
  */
 async function loadPrices({ onlyMissing = false } = {}) {
   if (pricing) return;
   const last = (skin) => skin.buys.at(-1)?.time ?? 0;
   const missing = (name) => !state.rawPrices[name];
   const stale = ({ name, owned }) => isStale(state.rawPrices[name], { offer: offerOf(name), owned: owned > 0 });
-  const skins = [...state.skins]
+  // Nie gekaufte Artikel wie Drops können Hunderte sein. Für sie reicht ein Verlauf, sofern sie etwas wert sind.
+  const mine = state.skins.filter((skin) => skin.owned || skin.buys.length);
+  const skins = [...mine]
     .sort((a, b) => Boolean(b.owned) - Boolean(a.owned) || last(b) - last(a))
     .filter((skin) => (onlyMissing ? missing(skin.name) : stale(skin)))
     .map((s) => s.name);
-  const tracked = new Set(state.skins.map((s) => s.name));
-  const past = [...(state.past?.looks.keys() ?? [])]
+  const tracked = new Set(mine.map((s) => s.name));
+  const past = [...new Set([...state.skins.map((s) => s.name), ...(state.past?.looks.keys() ?? [])])]
     .filter((name) => !tracked.has(name) && missing(name) && !isCheap(offerOf(name)))
     .sort((a, b) => (offerOf(b) ?? 0) - (offerOf(a) ?? 0));
   const queue = [...skins, ...past];
@@ -146,7 +158,7 @@ async function loadPrices({ onlyMissing = false } = {}) {
   $("price-bar").max = queue.length;
   let done = 0;
   const showProgress = () => {
-    $("price-text").textContent = `Preisverläufe werden geladen: ${num(done)} von ${num(queue.length)}. Lass die Seite so lange offen.`;
+    $("price-text").textContent = `Preisverläufe werden geladen: ${num(done)} von ${num(queue.length)}. Lass SkinLedger und den Browser so lange offen.`;
     $("price-bar").value = done;
   };
   showProgress();
@@ -181,6 +193,20 @@ async function sync() {
   if (syncing) return;
   syncing = true;
   $("sync").disabled = true;
+  if (!browserStatus().connected) {
+    $("sync").textContent = "Sucht Browser …";
+    $("source-status").replaceChildren(el("li", { className: "busy", textContent: "Wartet auf die Browser-Erweiterung. Das dauert bis zu 40 Sekunden, der Browser muss offen sein." }));
+    $("source-status").hidden = false;
+  }
+  state.offline = !(await browserReady());
+  if (!state.offline) await greeting;
+  if (state.offline || browserStatus().tooOld) {
+    syncing = false;
+    $("sync").disabled = false;
+    $("sync").textContent = "Aktualisieren";
+    renderStatus();
+    return;
+  }
   $("sync").textContent = "Lädt …";
   document.body.classList.add("stale");
   const names = Object.fromEntries([...SOURCES.map((s) => [s.id, s.name]), ["history", "Inventarverlauf"], ["inventory", "Inventar"]]);
@@ -194,8 +220,8 @@ async function sync() {
   try {
     // Jeder Teil wird gleich gespeichert. Wer die Seite währenddessen neu lädt, macht dort weiter.
     await store.set({ syncing: true });
-    const { csfloatKey: key } = await store.get("csfloatKey");
-    state.blocked = await blockedSites();
+    const key = await native.readKey();
+    Object.assign(state, await installState().catch(() => ({})));
     await Promise.all(SOURCES.map(async ({ id }) => {
       const onProgress = (n, total) => {
         lines[id].textContent = `${names[id]}: ${num(n)}${total === null ? "" : ` von ${num(total)}`} Einträge geladen …`;
@@ -254,16 +280,14 @@ addEventListener("resize", () => {
 });
 
 $("open-settings").addEventListener("click", async () => {
-  $("key").value = (await store.get("csfloatKey")).csfloatKey ?? "";
+  $("key").value = await native.readKey();
   $("settings").returnValue = "";
   $("settings").showModal();
 });
 $("settings-close").addEventListener("click", () => $("settings").close());
 $("settings").addEventListener("close", async () => {
   if ($("settings").returnValue !== "save") return;
-  const key = $("key").value.trim();
-  if (key) await store.set({ csfloatKey: key });
-  else await store.remove("csfloatKey");
+  await native.writeKey($("key").value.trim());
 });
 $("reload-all").addEventListener("click", async () => {
   if (syncing) return;
@@ -285,14 +309,58 @@ $("wipe").addEventListener("click", async () => {
   }
   // Die Farbe bleibt: Sie steht in localStorage und verrät nichts über die Konten.
   await store.clear();
+  await native.writeKey("");
+  // Auch im Browser kann noch ein alter Stand liegen. Ist er gerade zu, wird das nachgeholt.
+  await store.set({ [CLEAR_KEY]: true });
   location.reload();
 });
+
+const hasEntries = (ledger) => Object.values(ledger ?? {}).some((source) => source.entries?.length);
+
+/** Übernimmt, was SkinLedger früher im Browser gespeichert hat. true, wenn es etwas gab. */
+async function moveIn() {
+  const { data: { csfloatKey, syncing: unfinished, ...data }, look } = await savedInBrowser();
+  if (csfloatKey && !(await native.readKey())) await native.writeKey(csfloatKey);
+  if (!hasEntries(data.ledger)) return false;
+  for (const [key, value] of Object.entries(look)) localStorage.setItem(key, value);
+  // Wer schon auf „Aktualisieren“ geklickt hat, bekommt das nach dem Neuladen.
+  await store.set({ ...data, ...(syncing || unfinished ? { syncing: true } : {}) });
+  return true;
+}
+
+/** Läuft bei jeder neuen Verbindung zum Browser. */
+async function greet() {
+  const saved = await store.all();
+  if (saved[CLEAR_KEY]) {
+    await clearBrowser();
+    await store.remove(CLEAR_KEY);
+  } else if (!hasEntries(saved.ledger) && await moveIn()) {
+    location.reload();
+    return new Promise(() => {}); // Bis zum Neuladen soll nichts mehr passieren.
+  }
+  Object.assign(state, await installState());
+  if (!syncing) renderStatus();
+  // Nach dem Öffnen gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt.
+  if (state.outdated) return;
+  const incomplete = state.entries.length && (saved.schema !== SCHEMA || !saved.history);
+  if (saved.syncing || incomplete) sync();
+  else if (!syncing) loadPrices({ onlyMissing: true });
+}
+
+function watchBrowser() {
+  onBrowserStatus(({ connected, tooOld }) => {
+    $("browser").className = connected ? "on" : "";
+    $("browser-text").textContent = connected ? "Browser verbunden" : "Browser nicht verbunden";
+    if (connected) state.offline = false;
+    if (!syncing) renderStatus();
+    if (connected && !tooOld) greeting = greet().catch(console.error);
+  });
+}
 
 async function start() {
   initAccentPicker();
   initChristmas();
-  let saved;
-  [state.outdated, state.blocked, saved] = await Promise.all([needsReload(), blockedSites(), store.get(null)]);
+  const saved = await store.all();
   initSpending(state, () => store.set({ mode: state.mode, entriesView: state.entriesView }));
   initSkins(state, refreshPrice);
   Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
@@ -300,13 +368,9 @@ async function start() {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;
   }
   // Reste älterer Versionen: Steam-Preise und der selbst geführte Bestand vor dem Inventarverlauf.
-  await store.remove(Object.keys(saved).filter((key) => key.startsWith("price:") || key === "stock"));
+  await store.remove(...Object.keys(saved).filter((key) => key.startsWith("price:") || key === "stock"));
   rebuild();
-  // Nach dem Öffnen gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt.
-  if (state.outdated) return;
-  const incomplete = state.entries.length && (saved.schema !== SCHEMA || !saved.history);
-  if (saved.syncing || incomplete) sync();
-  else loadPrices({ onlyMissing: true });
+  watchBrowser();
 }
 
 start();

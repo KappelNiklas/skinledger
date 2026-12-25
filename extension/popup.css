@@ -1,0 +1,6 @@
+body { width: 300px; }
+main { padding: 18px; gap: 12px; }
+header { gap: 11px; }
+header img { border-radius: 9px; }
+h1 { font-size: 21px; }
+a { color: var(--accent); justify-self: start; }

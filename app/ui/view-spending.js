@@ -1,10 +1,10 @@
-import { SOURCES, analyze, toCsv } from "./lib/ledger.js";
-import { drawChart } from "./lib/chart.js";
+import { SOURCES, analyze, monthlyFlow, toCsv } from "./lib/ledger.js";
+import { drawChart, drawFlow } from "./lib/chart.js";
 import { SALE_FEE } from "./lib/csfloat.js";
 import { bar, barPart } from "./lib/result.js";
 import { lookFinder, shopItem, symbolOf } from "./lib/item-look.js";
 import { searcher } from "./lib/search.js";
-import { $, el, eur, eurAxis, formatDay, itemImage, money, num, radioGroup, shareText, showTooltip, splitName, swatch, tableParts, textRow } from "./lib/ui.js";
+import { $, el, eur, eurAxis, formatDay, itemImage, money, num, radioGroup, shareText, showTooltip, signed, splitName, swatch, tableParts, textRow } from "./lib/ui.js";
 
 const NAMES = Object.fromEntries(SOURCES.map((s) => [s.id, s.name]));
 const KIND = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung" };
@@ -90,6 +90,26 @@ function renderChart(a) {
   const head = [unit, ...SOURCES.map((s) => s.name), "Käufe gesamt", ...(both ? ["Verkäufe"] : [])];
   $("chart-table").replaceChildren(el("table", {}, ...tableParts(head, [...a.buckets].reverse().map((b) =>
     textRow([b.title, ...SOURCES.map((s) => eur(b.spent[s.id])), eur(sum(b.spent)), ...(both ? [eur(sum(b.earned))] : [])])))));
+}
+
+function hoverFlow(month, x, y) {
+  if (!month) return showTooltip(null);
+  showTooltip(month.title, [
+    { value: eur(month.spent), label: "Ausgaben", color: "line-series" },
+    { value: eur(month.earned), label: "Einnahmen", color: "text" },
+    { value: signed(month.earned - month.spent), label: "Differenz" },
+  ], x, y);
+}
+
+/** Immer Monate und immer beide Linien, egal was oben bei der Ansicht gewählt ist. */
+function renderFlow() {
+  const months = monthlyFlow(state.entries, view.period, new Date(), state.cash);
+  drawFlow($("flow"), {
+    months, format: eur, formatAxis: eurAxis, onHover: hoverFlow,
+    label: "Ausgaben und Einnahmen pro Monat als Linien, Einnahmen gestrichelt. Mit den Pfeiltasten durchgehen, alle Werte stehen auch in der Tabelle darunter.",
+  });
+  $("flow-table").replaceChildren(el("table", {}, ...tableParts(["Monat", "Ausgaben", "Einnahmen", "Differenz"], [...months].reverse().map((m) =>
+    textRow([`${m.label} ${m.year}`, eur(m.spent), eur(m.earned), signed(m.earned - m.spent)])))));
 }
 
 /** Bilder aus allem, was gespeichert ist. Der Inventarverlauf kennt auch Schlüssel und Pässe. */
@@ -188,6 +208,7 @@ export function renderSpending() {
   const a = current();
   renderFigures(a);
   renderChart(a);
+  renderFlow();
   renderList(a);
   renderNotes();
 }

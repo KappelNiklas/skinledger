@@ -235,6 +235,84 @@ export function drawLine(host, { points, markers = [], reference, picked, format
   host.replaceChildren(root);
 }
 
+/** Gestrichelt und mit hohlen Punkten, damit die Linien nicht nur an der Farbe zu unterscheiden sind. */
+const FLOWS = [
+  { id: "spent", color: "var(--line-series)", fill: "var(--line-series)", dash: "none" },
+  { id: "earned", color: "var(--text)", fill: "var(--card)", dash: "7 5" },
+];
+
+/**
+ * Ausgaben und Einnahmen als zwei Linien, ein Punkt je Monat, siehe `monthlyFlow`. Die Achse
+ * beginnt bei null. Monate mit mehr Erstattungen als Käufen liegen auf der Nulllinie.
+ */
+export function drawFlow(host, { months, format, formatAxis, onHover, label }) {
+  const width = Math.max(280, host.clientWidth);
+  // Abstand, damit die Punkte am Rand nicht auf der Achsenbeschriftung liegen.
+  const [left, right] = [LEFT + 14, 14];
+  const max = Math.max(0, ...months.flatMap((m) => [m.spent, m.earned]));
+  const step = max > 0 ? Math.max(1, niceStep(max, 4)) : 100;
+  const hi = Math.max(step, Math.ceil(max / step - 1e-9) * step);
+  const gap = (width - left - right) / Math.max(1, months.length - 1);
+  const x = (i) => (months.length > 1 ? left + i * gap : (left + width - right) / 2);
+  const y = (v) => TOP + ((hi - Math.max(0, v)) / hi) * PLOT;
+  const height = TOP + PLOT + BOTTOM;
+  const axis = formatAxis(step);
+
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, tabindex: 0, role: "img", "aria-label": label });
+  for (let i = 0; i <= Math.round(hi / step); i++) {
+    root.append(
+      svg("line", { x1: LEFT, x2: width, y1: y(i * step), y2: y(i * step), stroke: i ? "var(--grid)" : "var(--axis)" }),
+      svg("text", { x: LEFT - 10, y: y(i * step) + 4, "text-anchor": "end" }, axis(i * step)));
+  }
+
+  // Immer dieselben Monate im Jahr beschriften. Wird es zu eng, stehen dort nur noch die Jahre.
+  const every = [1, 2, 3, 6].find((n) => n * gap >= 34) ?? 12;
+  const years = Math.ceil(38 / (12 * gap));
+  const january = months.findIndex((m) => m.month === 0);
+  // Auch das angebrochene erste Jahr steht unter einem beschrifteten Monat.
+  const first = months.findIndex((m) => m.month % every === 0);
+  months.forEach((m, i) => {
+    const text = (row, value) => root.append(svg("text", { x: x(i), y: TOP + PLOT + row, "text-anchor": "middle" }, value));
+    if (every === 12) {
+      if (m.month === 0 && m.year % years === 0) text(20, m.year);
+      return;
+    }
+    if (m.month % every === 0) text(20, m.label);
+    if (m.month === 0 || (i === first && (january < 0 || (january - first) * gap >= 34))) text(36, m.year);
+  });
+
+  const dot = ({ color, fill }, attrs) => svg("circle", { r: 3.5, fill, stroke: color, "stroke-width": 2, ...attrs });
+  for (const flow of FLOWS) {
+    const line = months.map((m, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(m[flow.id]).toFixed(1)}`).join("");
+    root.append(svg("path", { d: line, fill: "none", stroke: flow.color, "stroke-width": gap < 8 ? 1.5 : 2, "stroke-linejoin": "round", "stroke-dasharray": flow.dash }));
+  }
+  // Dicht an dicht würden die Punkte die Linien verdecken.
+  if (gap >= 14) for (const flow of FLOWS) root.append(...months.map((m, i) => dot(flow, { cx: x(i), cy: y(m[flow.id]) })));
+  if (max > 0) {
+    const peak = months.findIndex((m) => Math.max(m.spent, m.earned) === max);
+    root.append(svg("text", { class: "cap", x: Math.min(width - 34, Math.max(LEFT + 34, x(peak))), y: y(max) - 9, "text-anchor": "middle" }, format(max)));
+  }
+
+  const hair = svg("line", { y1: TOP, y2: TOP + PLOT, stroke: "var(--axis)" });
+  const cursors = FLOWS.map((flow) => dot(flow, { r: 5 }));
+  const cursor = svg("g", { visibility: "hidden" });
+  cursor.append(hair, ...cursors);
+  root.append(cursor);
+  interactive(root, months.length, (px) => Math.min(months.length - 1, Math.max(0, Math.round((px - left) / gap))), (i) => {
+    cursor.setAttribute("visibility", i < 0 ? "hidden" : "visible");
+    if (i < 0) return onHover(null);
+    hair.setAttribute("x1", x(i));
+    hair.setAttribute("x2", x(i));
+    cursors.forEach((c, k) => {
+      c.setAttribute("cx", x(i));
+      c.setAttribute("cy", y(months[i][FLOWS[k].id]));
+    });
+    const box = root.getBoundingClientRect();
+    onHover(months[i], box.left + x(i), box.top + TOP);
+  });
+  host.replaceChildren(root);
+}
+
 /** Kleiner Verlauf für die Karten, ohne Achsen. Die Zahlen stehen daneben. */
 export function sparkline(values) {
   const [w, h, pad] = [240, 48, 3];

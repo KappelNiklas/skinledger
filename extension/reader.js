@@ -1,0 +1,58 @@
+/**
+ * Unsichtbare Seite, offen solange das Programm läuft. Sie führt dessen Aufträge aus: Nur hier im
+ * Browser gelten die Anmeldungen bei Steam. Gespeichert wird hier nichts, das macht das Programm.
+ */
+import { ADDRESS, BRIDGE } from "./lib/bridge.js";
+import { backgroundTask } from "./lib/background-task.js";
+import { syncHistory, syncInventory, syncRates, syncSource } from "./lib/ledger.js";
+import { loadPrice } from "./lib/prices.js";
+import { SourceError } from "./lib/util.js";
+
+/** Mehr kann das Programm nicht verlangen. Alles davon liest nur. */
+const CALLS = {
+  syncSource, syncHistory, syncInventory, syncRates, loadPrice,
+  install: () => backgroundTask("install"),
+  openExtensionPage: () => backgroundTask("openExtensionPage"),
+  // Stand aus der Zeit, als SkinLedger noch ganz im Browser lief.
+  saved: async () => ({ data: await backgroundTask("saved"), look: { ...localStorage } }),
+  clear: () => backgroundTask("clear"),
+};
+
+const socket = new WebSocket(`ws://${ADDRESS}/`);
+const send = (message) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
+
+async function run({ id, call, args, events }) {
+  try {
+    if (!Object.hasOwn(CALLS, call)) throw new Error(`Unbekannter Auftrag ${call}`);
+    // Zwischenstände stehen immer im letzten Argument, den Optionen.
+    const listeners = Object.fromEntries(events.map((event) => [event, (...values) => send({ id, event, args: values })]));
+    const options = { ...args.at(-1), ...listeners };
+    send({ id, result: await CALLS[call](...args.slice(0, -1), options) });
+  } catch (error) {
+    const known = error instanceof SourceError;
+    if (!known) console.error(error);
+    send({ id, error: { message: error.message, known } });
+  }
+}
+
+const opened = new Promise((resolve) => {
+  socket.addEventListener("open", () => {
+    send({ hello: BRIDGE });
+    resolve(true);
+  });
+  // Ist das Programm zu, endet auch diese Seite. background.js öffnet sie wieder.
+  socket.addEventListener("close", () => {
+    resolve(false);
+    window.close();
+  });
+});
+socket.addEventListener("message", (event) => run(JSON.parse(event.data)));
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message.to !== "reader") return;
+  opened.then((online) => {
+    if (online && message.show) send({ show: true });
+    reply(online);
+  });
+  return true;
+});

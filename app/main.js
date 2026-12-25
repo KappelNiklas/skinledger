@@ -1,0 +1,127 @@
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { BrowserWindow, Menu, app, ipcMain, nativeTheme, protocol, safeStorage, screen, shell } from "electron";
+import { startLink } from "./link.js";
+
+const ROOT = path.join(import.meta.dirname, "..");
+/** Oberfläche zuerst, dann was sie mit der Erweiterung teilt: lib, Schriften, Farben. */
+const FOLDERS = [path.join(ROOT, "app", "ui"), path.join(ROOT, "extension")];
+const HOME = "app://skinledger/dashboard.html";
+const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".woff2": "font/woff2", ".mp3": "audio/mpeg" };
+// Nach draußen gehen aus dem Fenster nur Artikelbilder. Alles andere lädt die Erweiterung.
+const POLICY = "default-src 'self'; img-src 'self' data: https://community.akamai.steamstatic.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
+// Eigener Datenordner, etwa zum Ausprobieren neben dem echten.
+const folder = app.commandLine.getSwitchValue("user-data-dir");
+if (folder) app.setPath("userData", path.resolve(folder));
+const dataFile = (name) => path.join(app.getPath("userData"), name);
+
+protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+
+let window = null;
+let link = null;
+
+async function serve(request) {
+  const url = new URL(request.url);
+  const name = path.normalize(decodeURIComponent(url.pathname));
+  const type = TYPES[path.extname(name)];
+  if (url.host !== "skinledger" || !type) return new Response(null, { status: 404 });
+  for (const base of FOLDERS) {
+    const file = path.join(base, name);
+    if (!file.startsWith(base + path.sep)) break;
+    const body = await readFile(file).catch(() => null);
+    if (body) return new Response(body, { headers: { "content-type": type, "content-security-policy": POLICY, "cache-control": "no-cache" } });
+  }
+  return new Response(null, { status: 404 });
+}
+
+// ---------- Fenster
+
+function savedBounds() {
+  try {
+    const { maximized, ...bounds } = JSON.parse(readFileSync(dataFile("window.json"), "utf8"));
+    // Der Bildschirm von damals kann inzwischen fehlen.
+    const { workArea: area } = screen.getDisplayMatching(bounds);
+    const visible = bounds.x < area.x + area.width - 100 && bounds.x + bounds.width > area.x + 100 && bounds.y >= area.y - 10 && bounds.y < area.y + area.height - 100;
+    return { maximized, bounds: visible ? bounds : { width: bounds.width, height: bounds.height } };
+  } catch {
+    return { bounds: { width: 1360, height: 900 } };
+  }
+}
+
+function show() {
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  // Windows lässt ein Programm sonst nur in der Taskleiste blinken.
+  window.setAlwaysOnTop(true);
+  window.focus();
+  window.setAlwaysOnTop(false);
+}
+
+function openWindow() {
+  const { bounds, maximized } = savedBounds();
+  window = new BrowserWindow({
+    ...bounds, minWidth: 400, minHeight: 500, show: false, title: "SkinLedger",
+    icon: path.join(ROOT, "extension", "icon128.png"),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f0c14" : "#f4f1f7",
+    // Preise laden auch weiter, während das Fenster minimiert ist.
+    webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), backgroundThrottling: false },
+  });
+  window.setMenuBarVisibility(false);
+  window.once("ready-to-show", () => (maximized ? window.maximize() : window.show()));
+  window.on("close", () => {
+    const state = { ...window.getNormalBounds(), maximized: window.isMaximized() };
+    writeFile(dataFile("window.json"), JSON.stringify(state)).catch(console.error);
+  });
+  window.on("closed", () => (window = null));
+  // Links öffnen im Browser, das Fenster selbst bleibt immer bei SkinLedger.
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event) => event.url.startsWith(HOME) || event.preventDefault());
+  window.loadURL(HOME);
+}
+
+// Unsichtbar, aber die Tasten gelten.
+const menu = Menu.buildFromTemplate([{
+  label: "Ansicht",
+  submenu: [
+    { role: "reload", label: "Neu laden" }, { role: "forceReload", label: "Ganz neu laden", accelerator: "F5" },
+    { role: "resetZoom", label: "Normale Größe" }, { role: "zoomIn", label: "Größer" }, { role: "zoomIn", accelerator: "CommandOrControl+=", visible: false }, { role: "zoomOut", label: "Kleiner" },
+    { role: "togglefullscreen", label: "Vollbild" }, { role: "toggleDevTools", label: "Entwicklerwerkzeuge" },
+  ],
+}]);
+
+// ---------- CSFloat-Key, von Windows für dieses Benutzerkonto verschlüsselt
+
+const readKey = async () => {
+  try {
+    return safeStorage.decryptString(await readFile(dataFile("csfloat.key")));
+  } catch {
+    return "";
+  }
+};
+const writeKey = (key) => (key ? writeFile(dataFile("csfloat.key"), safeStorage.encryptString(key)) : rm(dataFile("csfloat.key"), { force: true }));
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  if (app.isPackaged) app.setAsDefaultProtocolClient("skinledger");
+  app.on("second-instance", show);
+  app.on("window-all-closed", () => app.quit());
+  app.whenReady().then(() => {
+    protocol.handle("app", serve);
+    Menu.setApplicationMenu(menu);
+    link = startLink({
+      onStatus: (status) => window?.webContents.send("status", status),
+      onMessage: (message) => (message.show ? show() : window?.webContents.send("message", message)),
+    });
+    ipcMain.handle("status", () => link.status());
+    ipcMain.on("send", (event, message) => link.send(message));
+    ipcMain.handle("read-key", readKey);
+    ipcMain.handle("write-key", (event, key) => writeKey(String(key)));
+    openWindow();
+  });
+}

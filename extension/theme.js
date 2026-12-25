@@ -1,7 +1,8 @@
 /**
- * Setzt die gewählte Farbe, bevor die Seite zum ersten Mal zu sehen ist. Beide Seiten laden
+ * Setzt die gewählte Farbe, bevor die Seite zum ersten Mal zu sehen ist. Alle Seiten laden
  * dieses Modul deshalb im <head> mit blocking="render": Der Browser zeigt erst etwas, wenn es
- * gelaufen ist. `chrome.storage` antwortet dafür zu spät, die Wahl liegt in `localStorage`.
+ * gelaufen ist. Andere Speicher antworten dafür zu spät, die Wahl liegt in `localStorage`.
+ * Programm und Erweiterung haben jeweils ihren eigenen.
  */
 import { CHRISTMAS, PRESETS, STANDARD, isHex, palette } from "./lib/accent.js";
 import { $, el, radioGroup } from "./lib/ui.js";

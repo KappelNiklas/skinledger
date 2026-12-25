@@ -9,7 +9,8 @@ import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, saleProce
 import { buildSeries, compact, converter, isStale, loadPrice, priceAt, smooth } from "../extension/lib/prices.js";
 import { buildSkins, changeOf, gainOf, inventorySeries, sampleDays, totals } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
-import { analyze, forgetMarks, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
+import { analyze, forgetMarks, monthlyFlow, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
+import { fateBadge, fateText, fatesOf, itemMoves, originText } from "../extension/lib/fate.js";
 import { buildPast, endOfDay, realEvents, stockOn } from "../extension/lib/stock.js";
 import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib/steam-history.js";
 import { historyReport, historyShape } from "../extension/lib/history-report.js";
@@ -204,6 +205,28 @@ await test("Lange Zeiträume werden nach Jahren zusammengefasst", () => {
   const entries = toEntries({ market: { entries: [entry(2020, 6, 1, "purchase", 100), entry(2025, 6, 1, "purchase", 200)] } }, {});
   const a = analyze(entries, "all", new Date(2025, 6, 1));
   eq([a.yearly, a.buckets.map((b) => b.label), a.totalSpent], [true, ["2020", "2021", "2022", "2023", "2024", "2025"], 300]);
+});
+await test("Ausgaben und Einnahmen je Monat: Erstattung, leere Monate, Zeitraum", () => {
+  const entries = toEntries(ledger, parseRates(ecb));
+  const now = new Date(2025, 2, 15);
+  const values = (period) => monthlyFlow(entries, period, now).map((m) => [m.title, m.spent, m.earned]);
+  eq(values("all"), [["Januar 2025", 2000, 0], ["Februar 2025", 0, 400], ["März 2025", 0, 0]]);
+  eq(values("2025"), values("all"));
+  eq([values("12m").length, values("12m")[0][0]], [12, "April 2024"]);
+  eq([values("2024").length, values("2024").every(([, spent, earned]) => !spent && !earned)], [12, true]);
+  eq(monthlyFlow([], "all", now), [{ year: 2025, month: 2, label: "Mär", title: "März 2025", spent: 0, earned: 0 }]);
+});
+await test("Ausgaben und Einnahmen bleiben auch über viele Jahre Monate", () => {
+  const entries = toEntries({ market: { entries: [entry(2019, 12, 31, "purchase", 100), entry(2020, 1, 1, "sale", 40), entry(2025, 6, 1, "purchase", 200)] } }, {});
+  const now = new Date(2025, 6, 1);
+  const months = monthlyFlow(entries, "all", now);
+  eq([months.length, months[0].spent, months[1].earned, months.at(-2).spent, months.at(-1).title], [68, 100, 40, 200, "Juli 2025"]);
+  // Dieselben Summen wie die Auswertung darüber, die hier schon Jahre zeigt.
+  const a = analyze(entries, "all", now);
+  const sum = (id) => months.reduce((total, m) => total + m[id], 0);
+  eq([a.yearly, sum("spent"), sum("earned")], [true, a.totalSpent, a.totalEarned]);
+  // Einzahlungen verlängern den Zeitraum in beiden Diagrammen gleich.
+  eq(monthlyFlow(entries, "all", now, [{ date: new Date(2019, 0, 5), eur: 1 }]).length, 79);
 });
 await test("Fehlgeschlagener Abgleich behält den alten Stand", async () => {
   const old = { entries: [entry(2025, 1, 1, "purchase", 100)], complete: true, syncedAt: 5, error: null };
@@ -460,11 +483,64 @@ await test("Skins: Bestand, Verkauftes und Verschwundenes sind getrennte Posten"
     trade(1, "sale", 9, "Früh"), trade(2, "purchase", 5, "Früh"),
   ], [{ name: "X", icon: "i", count: 1 }, { name: "Geschenk", icon: "g", count: 2 }], { Weg: "w" }, { Weg: "ffffff" });
   const by = Object.fromEntries(skins.map((s) => [s.name, s]));
-  eq(Object.keys(by).sort(), ["Früh", "Geschenk", "Geöffnet", "Weg", "X"]);
+  eq(Object.keys(by).sort(), ["Drop", "Früh", "Geschenk", "Geöffnet", "Weg", "X"]);
+  eq([lotsOf(by.Drop), by.X.lots[2].fates], [[["sold", 1, null, 9]], [{ kind: "unclear", count: 1, sure: false }]]);
   eq(lotsOf(by.X), [["owned", 1, 300, null], ["sold", 1, 100, 150], ["gone", 1, 200, null]]);
   eq([lotsOf(by.Geschenk), lotsOf(by.Weg), by.Weg.icon, by.Weg.color], [[["owned", 2, null, null]], [["sold", 1, 5, 9]], "w", "ffffff"]);
   eq(lotsOf(by["Früh"]), [["sold", 1, null, 9], ["gone", 1, 5, null]]);
   eq(buildSkins([trade(1, "purchase", 5)], null)[0].lots[0].status, "unknown");
+});
+const happened = (day, about, ...items) => ({ time: day * DAY, about, items: items.map(([name, change]) => ({ name, change, context: "2" })) });
+/** Ereignisse stehen hier in zeitlicher Folge, bei Steam stehen die neuesten vorn. */
+const historyOf = (...events) => ({ events: events.reverse(), looks: Object.fromEntries(events.flatMap((e) => e.items.map((i) => [i.name, { icon: "h", color: "eb4b4b", sellable: i.name !== "Medaille" }]))) });
+const [AK, CROWN, BOX] = ["AK-47 | Case Hardened (Field-Tested)", "Sticker | Crown (Foil)", "Fracture Case"];
+await test("Verbleib: Texte und Zusammensetzung verraten, was aus einem Artikel wurde", () => {
+  const lost = (...event) => [...itemMoves(historyOf(happened(1, ...event))).lost.values()].flat().map((p) => [p.name, p.kind, p.sure, p.other]);
+  const times = (n, row) => Array(n).fill(row);
+  eq(lost("Crafted", ["M4A4 | X (Factory New)", 1], [AK, -10]), times(10, [AK, "tradeup", true, "M4A4 | X (Factory New)"]));
+  eq(lost("•", ["★ Karambit | Y", 1], [AK, -5]), times(5, [AK, "tradeup", false, "★ Karambit | Y"]));
+  eq(lost("Unlocked a container", [BOX, -1], [`${BOX} Key`, -1], [AK, 1]), [[BOX, "opened", true, AK], [`${BOX} Key`, "opened", true, AK]]);
+  eq(lost("Sticker applied", [AK, -1], [CROWN, -1], [AK, 1]), [[CROWN, "applied", true, null]]);
+  eq([lost("Sticker applied", [AK, -1]), lost("Sticker removed", [AK, -1], [AK, 1])], [[], []]);
+  eq(lost("Removed or •", [AK, -1], ["Charm | A", -1], [AK, 1]), [["Charm | A", "applied", false, null]]);
+  eq([lost("You traded with •", [AK, -1], [CROWN, 1]), lost("You traded with •", [AK, -1])], [[[AK, "swapped", true, null]], [[AK, "given", true, null]]]);
+  eq([lost("Moved to Storage Unit", [AK, -1])[0][1], lost("You deleted", [AK, -1])[0][1], lost("•", [AK, -1])[0].slice(1, 3)], ["storage", "deleted", ["unclear", false]]);
+});
+await test("Herkunft: Drops, Kisteninhalte und Ertauschtes, ohne Rückgaben und doppelte Einträge", () => {
+  const { got, lost } = itemMoves(historyOf(
+    happened(1, "Earned a new rank and got a drop", [BOX, 1]), happened(2, "Unlocked a container", [BOX, -1], [`${BOX} Key`, -1], [AK, 1]),
+    happened(3, "You listed an item on the Community Market", [AK, -1]), happened(4, "You canceled a listing on the Community Market The item was returned to you", [AK, 1]),
+    happened(5, "You traded with •", [CROWN, 2]), happened(12, "Traded", [CROWN, 2]),
+    happened(13, "Moved to Storage Unit", [CROWN, -1]), happened(14, "•", [CROWN, 1]),
+    happened(15, "You traded with •", ["Zurück", 1]), happened(16, "Trade was rolled back", ["Zurück", -1]),
+  ));
+  eq([...got].map(([name, list]) => [name, list.map((p) => [p.kind, p.other])]), [[BOX, [["drop", null]]], [AK, [["opened", BOX]]], [CROWN, [["trade", null], ["trade", null]]], ["Zurück", []]]);
+  eq([...lost].map(([name, list]) => [name, list.map((p) => p.kind)]).filter(([, list]) => list.length), [[BOX, ["opened"]], [`${BOX} Key`, ["opened"]]]);
+  eq(itemMoves(null).got.size, 0);
+});
+await test("Skins: Drops und Kisteninhalte sind eigene Posten und ändern nichts am Ergebnis", () => {
+  const history = historyOf(
+    happened(1, "Got an item drop", [BOX, 1]), happened(2, "You purchased an item on the Community Market", [BOX, 1]), happened(3, "You purchased an item on the Community Market", [BOX, 1]),
+    happened(4, "You traded with •", [AK, 1]), happened(5, "Unlocked a container", [BOX, -1], [AK, 1]), happened(6, "Got an item drop", ["Medaille", 1]),
+    happened(7, "You traded with •", [AK, -1]), happened(8, "Crafted", [AK, -1], ["M4A4 | X", 1]), happened(9, "You listed an item on the Community Market", ["M4A4 | X", -1]),
+  );
+  const bought = [trade(2, "purchase", 100, BOX), trade(3, "purchase", 120, BOX), trade(4, "purchase", 900, AK, "csfloat"), trade(7, "sale", 800, AK, "csfloat"), trade(9, "sale", 50, "M4A4 | X")];
+  const skins = buildSkins(bought, [{ name: BOX, count: 1 }], {}, {}, history);
+  const by = Object.fromEntries(skins.map((s) => [s.name, s]));
+  eq(Object.keys(by).sort(), [AK, BOX, "M4A4 | X"]);
+  eq(by[BOX].lots.map((l) => [l.status, l.count, l.free, l.paid, l.fates.map((f) => f.kind)]), [["owned", 1, false, 120, []], ["gone", 1, false, 100, ["opened"]], ["gone", 1, true, null, ["unclear"]]]);
+  eq(by[AK].lots.map((l) => [l.status, l.count, l.free, l.paid, originText(l.got), l.fates]), [["sold", 1, false, 900, null, []], ["gone", 1, true, null, "Kisteninhalt", [{ kind: "tradeup", count: 1, sure: true }]]]);
+  eq(by["M4A4 | X"].lots.map((l) => [l.status, l.free, l.soldFor, originText(l.got)]), [["sold", true, 50, "Trade-Up"]]);
+  const money = (list) => totals(list, {}, 5);
+  eq(money(skins), money(buildSkins(bought, [{ name: BOX, count: 1 }])));
+});
+await test("Verbleib: endgültige Gründe zuerst, bei mehreren möglichen nur vermutlich", () => {
+  const piece = (time, kind) => ({ time: time * DAY, kind, sure: true });
+  eq(fatesOf([piece(2, "storage"), piece(9, "tradeup")], [1]), [[{ kind: "tradeup", count: 1, sure: false }]]);
+  eq(fatesOf([piece(2, "storage"), ...Array(3).fill(piece(9, "tradeup"))], [5]), [[{ kind: "tradeup", count: 3, sure: true }, { kind: "storage", count: 1, sure: true }, { kind: "unclear", count: 1, sure: false }]]);
+  eq(fatesOf([piece(1, "opened"), piece(9, "opened")], [1, 1], 8 * DAY), [[{ kind: "opened", count: 1, sure: true }], [{ kind: "unclear", count: 1, sure: false }]]);
+  eq([fateText([{ kind: "tradeup", count: 4, sure: true }], AK), fateText([{ kind: "opened", count: 2, sure: true }, { kind: "swapped", count: 1, sure: false }], BOX)], ["Im Trade-Up verwendet", "2× geöffnet, 1× vermutlich weggetauscht"]);
+  eq([fateText([{ kind: "opened", count: 1, sure: true }], `${BOX} Key`), fateText([], AK), fateBadge([{ kind: "listed", count: 1 }], AK), fateBadge([], AK)], ["Zum Öffnen verbraucht", "Verbleib unklar", "Am Markt", "Nicht mehr da"]);
 });
 await test("Gewinn: Verkauftes zählt mit dem Erlös, Bestand mit dem heutigen Preis", () => {
   const [skin] = buildSkins([trade(1, "purchase", 100), trade(2, "purchase", 200), trade(3, "sale", 150)], [{ name: "X", count: 3 }]);
@@ -697,7 +773,7 @@ await test("Farbe: Umrechnung und Kontrast", () => {
   eq(["#A21CAF", "#fff", "fuchsia", null, "#12345g"].map(isHex), [true, false, false, false, false]);
 });
 await test("Farbe: Standard entspricht den Stylesheets", async () => {
-  const sheets = await Promise.all(["base", "dashboard"].map((name) => import(`../extension/${name}.css`, { with: { type: "css" } })));
+  const sheets = await Promise.all(["extension/base", "app/ui/dashboard"].map((name) => import(`../${name}.css`, { with: { type: "css" } })));
   const root = (name) => sheets.flatMap((s) => [...s.default.cssRules]).filter((r) => r.selectorText === ":root")
     .map((r) => r.style.getPropertyValue(`--${name}`).trim()).find(Boolean);
   const { glow, ...inSheets } = STANDARD;

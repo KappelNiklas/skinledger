@@ -1,0 +1,103 @@
+/**
+ * Alles, was die Browser-Erweiterung für das Programm erledigt. Die Funktionen zum Laden heißen
+ * wie die in lib/ledger.js und lib/prices.js und liefern dasselbe, sie laufen nur im Browser.
+ */
+import { BRIDGE } from "./lib/bridge.js";
+import { SourceError } from "./lib/util.js";
+
+/** So lange braucht die Erweiterung höchstens, um das Programm zu bemerken. */
+const WAIT_MS = 40000;
+export const NO_BROWSER = "Die Browser-Erweiterung meldet sich nicht. Öffne den Browser, in dem sie installiert ist, und versuche es dann erneut.";
+
+let status = { connected: false };
+let last = 0;
+const running = new Map();
+const listeners = new Set();
+
+export const browserStatus = () => ({ ...status, tooOld: status.connected && status.bridge !== BRIDGE });
+/** Meldet jeden Wechsel und gleich zu Beginn den aktuellen Stand. */
+export function onBrowserStatus(listener) {
+  listeners.add(listener);
+  listener(browserStatus());
+}
+
+function update(next) {
+  status = next;
+  if (!status.connected) {
+    for (const { reject } of running.values()) reject(new SourceError("Die Verbindung zum Browser ist abgebrochen. Lass ihn beim Laden offen."));
+    running.clear();
+  }
+  for (const listener of listeners) listener(browserStatus());
+}
+native.onStatus(update);
+native.status().then(update);
+
+native.onMessage(({ id, event, args, result, error }) => {
+  const call = running.get(id);
+  // Antworten auf Aufträge von vor dem Neuladen des Fensters gehören zu niemandem mehr.
+  if (!call) return;
+  if (event) return call.options[event](...args);
+  running.delete(id);
+  if (!error) call.resolve(result);
+  else call.reject(error.known ? new SourceError(error.message) : new Error(error.message));
+});
+
+/** Wartet, bis die Erweiterung verbunden ist. false, wenn sie sich nicht meldet. */
+export function browserReady() {
+  if (status.connected) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (connected) => {
+      clearTimeout(timer);
+      listeners.delete(check);
+      resolve(connected);
+    };
+    const check = ({ connected }) => connected && finish(true);
+    const timer = setTimeout(finish, WAIT_MS, false);
+    listeners.add(check);
+  });
+}
+
+/** Funktionen in `options` bekommen Zwischenstände. */
+function ask(call, args = [], options = {}) {
+  if (!status.connected) return Promise.reject(new SourceError(NO_BROWSER));
+  const id = `${performance.timeOrigin}-${++last}`;
+  const events = Object.keys(options).filter((key) => typeof options[key] === "function");
+  const plain = Object.fromEntries(Object.entries(options).filter(([key]) => !events.includes(key)));
+  return new Promise((resolve, reject) => {
+    running.set(id, { resolve, reject, options });
+    native.send({ id, call, args: [...args, plain], events });
+  });
+}
+
+const messageOf = (error) => {
+  if (error instanceof SourceError) return error.message;
+  console.error(error);
+  return `Fehler in SkinLedger: ${error.message}`;
+};
+
+// Bricht die Verbindung ab, bleibt wie bei jedem anderen Fehler der letzte Stand erhalten.
+
+export const syncSource = (id, previous, options) =>
+  ask("syncSource", [id, previous ?? null], options).catch((error) => ({ entries: [], syncedAt: null, complete: false, ...previous, error: messageOf(error) }));
+
+export function syncHistory(previous, { save, ...options }) {
+  let saved = { events: [], looks: {}, older: null, syncedAt: null, ...previous };
+  const keep = (part) => {
+    saved = { ...saved, ...part };
+    save(part);
+  };
+  return ask("syncHistory", [previous], { ...options, save: keep }).catch((error) => ({ ...saved, error: messageOf(error) }));
+}
+
+export const syncInventory = (previous, names, options) =>
+  ask("syncInventory", [previous, names], options).catch((error) => ({ items: null, floatPrices: {}, protectedMissing: false, syncedAt: null, ...previous, error: messageOf(error) }));
+
+export const syncRates = (ledger, known) => ask("syncRates", [ledger, known]);
+export const loadPrice = (name, options) => ask("loadPrice", [name], options);
+
+/** { outdated, blocked }, siehe lib/install.js. */
+export const installState = () => ask("install");
+export const openExtensionPage = () => ask("openExtensionPage");
+/** Stand aus der Zeit, als SkinLedger noch ganz im Browser lief: { data, look }. */
+export const savedInBrowser = () => ask("saved");
+export const clearBrowser = () => ask("clear");

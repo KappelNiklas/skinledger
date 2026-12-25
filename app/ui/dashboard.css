@@ -36,6 +36,9 @@ button.quiet:hover:not(:disabled) { background: var(--hover); }
 select:hover { background-color: var(--hover); }
 small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
 
+/* Schmale Bildlaufleisten in der Farbe der Oberfläche statt der hellen von Windows */
+html, dialog, .scroll { scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+
 /* Seitenleiste */
 .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 4; width: var(--side); background: var(--card); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 30px; padding: 26px 16px 20px; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 10px; }
@@ -46,6 +49,9 @@ nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-wi
 nav a:hover { color: var(--text); background: var(--hover); }
 nav a[aria-current] { color: var(--accent); background: var(--tint); }
 .actions { margin-top: auto; display: grid; gap: 8px; }
+#browser { display: flex; align-items: center; gap: 9px; padding: 6px 4px 0; color: var(--muted); font-size: 14px; }
+#browser i { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
+#browser.on i { background: var(--ok); border-color: var(--ok); }
 
 /* Meldungen */
 #source-status { display: grid; gap: 6px; font-size: 15px; padding: 14px 18px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
@@ -143,6 +149,10 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .legend i.purchase { border-radius: 50%; }
 .legend i.sale { border-radius: 0; rotate: 45deg; width: 9px; height: 9px; }
 .legend i.paid { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed var(--muted); vertical-align: middle; }
+/* Ausgaben und Einnahmen pro Monat, wie die Linien in drawFlow */
+.legend i.spent, .legend i.earned { width: 20px; height: 0; border-radius: 0; border-top: 2px solid var(--line-series); vertical-align: middle; }
+.legend i.earned { border-top: 2px dashed var(--text); }
+@media (max-width: 760px) { #flow-table :is(th, td):not(:last-child) { padding-right: 8px; } }
 
 /* Diagramme */
 .chart svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -372,6 +382,8 @@ dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; backgrou
   nav { display: flex; }
   nav a { padding: 8px 12px; font-size: 16px; }
   .actions { margin: 0 0 0 auto; display: flex; }
+  #browser { padding: 0; }
+  #browser-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 760px) {
   main { padding: 18px 14px 56px; }

@@ -1,7 +1,7 @@
 const DAY = 864e5;
 
 /** Zu- und Abgänge eines Ereignisses je Artikel verrechnet, zum Beispiel wenn nur ein Sticker aufgeklebt wurde. */
-function net(items) {
+export function net(items) {
   const sums = new Map();
   for (const { name, change } of items) if (name) sums.set(name, (sums.get(name) ?? 0) + change);
   return [...sums].filter(([, change]) => change).map(([name, change]) => ({ name, change }));
