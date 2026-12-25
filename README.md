@@ -14,15 +14,47 @@ Inventar und Skins haben oben eine Suche, die Schreibweise und Reihenfolge nicht
 
 Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig oder frei. Sie bleibt gespeichert, auch wenn die übrigen Daten gelöscht werden. Dort gibt es auch einen Weihnachtsmodus mit Schnee, Musik und Rot-Grün.
 
+**Sicherung**: „Sicherung speichern“ in den Einstellungen legt alle Daten samt Farbe in einer Datei ab, „Sicherung laden“ holt sie zurück, auf einem neuen PC auch gleich beim ersten Start. Eine Sicherung ersetzt alles, was vorher gespeichert war. Vorher prüft SkinLedger die ganze Datei, passt etwas nicht, bleiben die Daten unberührt. Der CSFloat-Key ist nie dabei und muss neu eingetragen werden. Die Datei ist nicht verschlüsselt und enthält alle Käufe und Verkäufe.
+
+**Preisalarm**: Im Fenster eines Skins lässt sich ein Preis festlegen, unter oder über dem SkinLedger eine Windows-Meldung zeigt. Die Karte trägt dann eine Glocke, alle Alarme stehen in den Einstellungen.
+
 Der Datentest (`test.html`, im Browser hinter dem SkinLedger-Symbol) zeigt, was jede Quelle liefert, und prüft, ob der Inventarverlauf zum heutigen Inventar passt.
 
 ## Installieren
 
 1. Installer bauen (Node.js nötig): `npm install`, dann `npm run build`. Danach `dist/SkinLedger-Setup.exe` starten. Der Installer ist nicht signiert, Windows warnt deshalb womöglich davor.
 2. In Brave `brave://extensions` öffnen und oben rechts den Entwicklermodus einschalten.
-3. „Entpackte Erweiterung laden“ wählen und den Ordner `extension` auswählen. Ist SkinLedger dort schon geladen, stattdessen auf den runden Pfeil klicken.
+3. „Entpackte Erweiterung laden“ wählen und den Ordner angeben, den das Programm beim ersten Start nennt. Der Installer legt die Erweiterung dort mit ab, beim Entwickeln geht auch der Ordner `extension`. Eine ältere SkinLedger-Erweiterung vorher nicht entfernen, sonst sind ihre Daten weg.
 4. In Brave bei steamcommunity.com und store.steampowered.com angemeldet sein.
 5. SkinLedger öffnen. Unten links steht nach etwa 30 Sekunden „Browser verbunden“. Unter „Einstellungen“ den CSFloat-Key eintragen und „Aktualisieren“ wählen.
+
+### Neue Version
+
+Gibt es eine neue Version, erscheint neben „Einstellungen“ ein kleines Download-Symbol. Ein Klick lädt sie, danach installiert SkinLedger sie ohne Fragen und startet selbst neu. Werden gerade Daten geladen oder ist ein Fenster wie die Einstellungen offen, wartet der Neustart so lange. Wer das Programm vorher beendet, bekommt die neue Version dabei. Das gibt es erst ab Version 1.1.0, auf die muss man noch einmal mit dem Installer wechseln.
+
+Nachgesehen wird kurz nach dem Start und dann alle sechs Stunden. Dabei fragt SkinLedger nur bei GitHub nach der neuesten Version. GitHub sieht wie bei jedem Aufruf die IP-Adresse und beim Laden auch, von welcher Version aus aktualisiert wird. Daten, Key oder eine Kennung gehen nicht mit. Geladen wird erst nach dem Klick, geprüft wird die Datei mit der Prüfsumme (SHA-512) aus derselben Veröffentlichung. Der Installer ist nicht signiert: Wer Zugriff auf das Repo mit den Veröffentlichungen hat, kann also allen eine neue Version schicken.
+
+Ein Update ersetzt auch den Ordner der Erweiterung, der Browser benutzt aber bis zum Neuladen die alte. SkinLedger vergleicht deshalb bei jeder Verbindung die Versionen (`extension-version.js`) und sagt, was zu tun ist:
+
+- **Im Ordner liegt schon die neue:** auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil klicken.
+- **Der Browser benutzt einen anderen Ordner:** dort würde der Pfeil nur die alte Kopie neu laden. Stattdessen den Ordner des Programms mit „Entpackte Erweiterung laden“ wählen und die alte Erweiterung vorher nicht entfernen.
+- **Die Erweiterung ist neuer als das Programm:** das Programm aktualisieren.
+
+Nach dem Neuladen verschwindet der Hinweis von selbst. Aktualisieren geht trotz einer älteren Erweiterung weiter, außer ihr fehlen Berechtigungen oder `BRIDGE` in `bridge.js` passt nicht mehr. Version 0.8.1 und ältere melden sich nie beim Programm. Zu erkennen sind sie daran, dass ein Klick auf das SkinLedger-Symbol eine Webseite öffnet.
+
+Die Version steht in `package.json`, `package-lock.json` und `extension/manifest.json` und muss überall gleich sein, die Tests prüfen das.
+
+### Neue Version veröffentlichen
+
+Der Quellcode ist privat, deshalb liegen die Installer in einem eigenen öffentlichen Repo: `KappelNiklas/skinledger-releases`, eingetragen unter `publish` in `package.json`. Fehlt es, findet das Programm einfach nichts Neues.
+
+1. Version in `package.json`, `package-lock.json` und `extension/manifest.json` erhöhen und die Tests laufen lassen.
+2. `npm run build`. Das veröffentlicht nichts, es legt nur die Dateien in `dist` ab.
+3. Auf der GitHub-Seite des Repos „Releases“ und „Draft a new release“ wählen. Als Tag `v` und die Version eintragen, zum Beispiel `v1.2.0`, und den Tag neu anlegen.
+4. `SkinLedger-Setup.exe`, `SkinLedger-Setup.exe.blockmap` und `latest.yml` aus `dist` hochladen, alle aus demselben Build und mit unveränderten Namen.
+5. Warten, bis alle drei fertig hochgeladen sind. „Set as a pre-release“ aus lassen, „Set as the latest release“ an, dann „Publish release“.
+
+Ältere Veröffentlichungen stehen lassen: Mit ihrer `.blockmap` lädt das Programm nur, was sich geändert hat, sonst die ganzen 110 MB. Dateien einer Veröffentlichung nicht austauschen, sondern eine neue Version machen.
 
 Wer SkinLedger bis Version 0.9 nur im Browser benutzt hat, muss nichts eintragen: Daten, Key und Farbe kommen beim ersten Verbinden von selbst ins Programm.
 
@@ -37,6 +69,8 @@ Nur im Browser gelten die Anmeldungen bei Steam, deshalb liest weiterhin die Erw
 | Teil | Aufgabe |
 |---|---|
 | `app/main.js`, `app/link.js` | Fenster, verschlüsselter Key, Verbindung zur Erweiterung |
+| `app/background.js` | Preise für die Alarme, Meldungen, Symbol neben der Uhr, Start mit Windows |
+| `app/update.js` | sucht, lädt und installiert neue Versionen |
 | `app/ui/` | Oberfläche. Was sie von `extension/lib`, Schriften und Farben braucht, kommt direkt von dort |
 | `app/ui/browser.js` | schickt der Erweiterung Aufträge |
 | `extension/background.js` | sucht alle 30 Sekunden das Programm und öffnet dann `reader.html` |
@@ -44,7 +78,7 @@ Nur im Browser gelten die Anmeldungen bei Steam, deshalb liest weiterhin die Erw
 
 Das Programm wartet an `127.0.0.1:27183`, erreichbar nur von diesem Rechner, und nimmt nur diese Erweiterung an. Webseiten kommen nicht durch. Ein anderes Programm auf demselben Rechner könnte sich als eine der beiden Seiten ausgeben.
 
-Gespeichert wird unter `%APPDATA%\SkinLedger`, der CSFloat-Key von Windows verschlüsselt. Das Fenster selbst lädt aus dem Netz nur Artikelbilder.
+Gespeichert wird unter `%APPDATA%\SkinLedger`, der CSFloat-Key von Windows verschlüsselt. Das Fenster selbst lädt aus dem Netz nur Artikelbilder. Preisliste und Wechselkurs für die Preisalarme holt das Programm dahinter, ohne Browser und ohne Anmeldung, ebenso neue Versionen.
 
 ## Datenquellen
 
@@ -64,12 +98,21 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 ## Was wann geladen wird
 
 - Beim Öffnen gilt der gespeicherte Stand, auch ohne Browser. Geladen wird nur, was noch fehlt, sobald der Browser verbunden ist.
+- Ist der Stand älter als ein Tag, aktualisiert SkinLedger von selbst, sobald der Browser verbunden ist, und prüft das im offenen Programm jede Stunde. Es zählt der älteste Teil, CSFloat nur mit Key. Die Dauer steht in den Einstellungen, dort lässt es sich auch ausschalten. Nach jedem Versuch, auch einem gescheiterten, ist mindestens zwölf Stunden Pause (`auto-sync.js`). Das erste Laden startet immer der Klick auf „Aktualisieren“.
 - „Aktualisieren“ lädt Käufe und Verkäufe nur so weit zurück, bis Bekanntes kommt (`knownFrom` in `util.js`). Passt etwas nicht zusammen, etwa die Gesamtzahl, wird die Quelle ganz geladen, außerdem alle 30 Tage. „Käufe und Verkäufe neu laden“ in den Einstellungen erzwingt das.
 - Jede Quelle wird gespeichert, sobald sie fertig ist. Wer das Programm währenddessen schließt, macht dort weiter.
 - Ein Preisverlauf wird erneuert, wenn sich das günstigste Angebot seit dem letzten Laden merklich bewegt hat (5 %, ohne Bestand 15 %), spätestens nach 7 Tagen (ohne Bestand 30), und beim Öffnen des Skins. Die Angebote selbst kommen bei jedem Aktualisieren.
 - Ändert eine neue Version den Aufbau der gespeicherten Daten, wird in `FORMATS` (`ledger.js`) nur die Zahl der betroffenen Quelle erhöht.
 - Der Inventarverlauf kommt beim ersten Mal komplett, in Seiten zu 50 Einträgen mit Pause. Jede Seite wird sofort gespeichert. Danach werden nur neue Einträge geladen, und ältere, falls beim letzten Mal welche fehlten.
 - Artikel unter 20 US-Cent bekommen keinen eigenen Preisverlauf, wenn sie nicht gekauft wurden und nicht im Inventar liegen. Für sie gilt auch früher das heutige Angebot.
+
+## Wie Preisalarme funktionieren
+
+- Verglichen wird das günstigste Angebot auf CSFloat, umgerechnet mit dem neuesten EZB-Kurs. Ein Verkauf bringt etwas weniger, davon gehen 2 % Gebühr ab.
+- Geprüft wird beim Start, jede Stunde und nach dem Aufwachen des Rechners, immer mit einem einzigen Abruf der ganzen Liste. Ohne Alarm wird nichts abgerufen. Scheitert ein Abruf, bleibt der alte Stand und der nächste Versuch kommt nach 1, 2, 4 … Minuten, höchstens nach einer Stunde.
+- Jedes Erreichen wird einmal gemeldet. Danach zählt ein Alarm erst wieder, wenn der Preis 2 % hinter das Ziel zurückgegangen ist. Fehlt ein Artikel in der Liste, bleibt sein Alarm, wie er war.
+- Solange es einen Alarm gibt, versteckt Schließen das Fenster nur, SkinLedger bleibt neben der Uhr und startet mit Windows (`--hidden`, nur im installierten Programm). „Beenden“ steht im Menü des Symbols. Ohne Alarm oder mit ausgeschaltetem „Im Hintergrund weiterlaufen“ beendet Schließen das Programm, und der Eintrag im Autostart verschwindet.
+- Gerechnet wird im Fenster (`alerts.js`, `view-alerts.js`), auch im versteckten. `background.js` lädt nur, meldet und kümmert sich um Symbol und Autostart.
 
 ## Was gezählt wird
 

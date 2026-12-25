@@ -16,7 +16,15 @@ import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib
 import { historyReport, historyShape } from "../extension/lib/history-report.js";
 import { maskText } from "../extension/lib/event-text.js";
 import { lookFinder, shopItem, symbolOf } from "../extension/lib/item-look.js";
+import { BackupError, FORMAT, backupName, countEntries, hasData, packBackup, parseBackup } from "../app/ui/backup-file.js";
 import { CHRISTMAS, PRESETS, STANDARD, contrast, isHex, palette, toHex, toLch } from "../extension/lib/accent.js";
+import { checkAlerts, cleanList, describeHits, latestRate, parsePrice, rearmAt, removeAlert, setAlert } from "../app/ui/alerts.js";
+import { DEFAULT_DAYS, isDue } from "../app/ui/auto-sync.js";
+import { compareVersions, extensionTask } from "../app/ui/extension-version.js";
+import { describeUpdate } from "../app/ui/update-text.js";
+import manifest from "../extension/manifest.json" with { type: "json" };
+import program from "../package.json" with { type: "json" };
+import lock from "../package-lock.json" with { type: "json" };
 
 const lines = [];
 let failed = 0;
@@ -843,7 +851,163 @@ await test("Farbe: fertige Farben unterscheiden sich von Gewinn, Verlust und von
   }
   eq(close, []);
 });
+await test("Automatisch aktualisieren: erst wenn der älteste Teil zu alt ist", () => {
+  const HOUR = 36e5, now = Date.UTC(2026, 11, 25);
+  const due = (days, hours, tried = null) => isDue({ now, days, synced: hours.map((h) => h === null ? null : now - h * HOUR), tried: tried === null ? null : now - tried * HOUR });
+  eq(DEFAULT_DAYS, 1);
+  eq([due(1, [23, 1]), due(1, [24, 1]), due(3, [71]), due(3, [72]), due(7, [100]), due(30, [721])], [false, true, false, true, false, true]);
+  // Aus bleibt aus, nie Geladenes ist immer zu alt.
+  eq([due(0, [9999]), due(0, [null]), due(30, [1, null])], [false, false, true]);
+});
+await test("Automatisch aktualisieren: nach einem Versuch zwölf Stunden Pause", () => {
+  const HOUR = 36e5, now = Date.UTC(2026, 11, 25);
+  const due = (tried, synced = null) => isDue({ now, days: 1, synced: [now, synced], tried: now - tried * HOUR });
+  eq([due(0), due(11.9), due(12), due(50)], [false, false, true, true]);
+  // Ging die Uhr einmal vor, darf das nicht für immer aufhalten.
+  eq([due(-1000), due(50, now + 1000 * HOUR)], [true, true]);
+});
 
-lines.push(failed ? `${failed} FEHLGESCHLAGEN` : `ALLE ${lines.length} BESTANDEN`);
+// ---------- Sicherung
+
+const SAVED = {
+  ledger: {
+    market: { entries: [{ name: "AK-47 | Redline (Field-Tested)", time: 1.7e12, kind: "purchase", cents: 1234, currency: "EUR" }, { name: "?", time: null, kind: "unknown", cents: null, currency: null }], marks: {}, complete: true, error: null },
+    csfloat: { entries: [], syncedAt: null, complete: false, error: "Kein API-Key eingetragen." },
+  },
+  rates: { "2026-12-24": 1.05 }, inventory: { items: null, floatPrices: {}, error: "Fehler", protectedMissing: false, syncedAt: null },
+  history: { events: [{ time: 1.7e12, about: "•", items: [{ name: null, change: -1, context: null }] }], looks: {}, older: null },
+  schema: 5, mode: "both", entriesView: "tiles", alerts: { list: [], background: true, checkedAt: null, offers: { A: 12 }, rates: {} }, "float:AK-47 | Redline (Field-Tested)": { at: 1.7e12, offer: null, d: [20000], c: [12.5] }, spaeter: { neu: true },
+};
+const LOOK = { accent: "#123456", christmas: "on", "christmas-volume": "35" };
+const refusal = (text) => {
+  try {
+    parseBackup(text, 5);
+    return "angenommen";
+  } catch (error) {
+    if (!(error instanceof BackupError)) throw error;
+    return ["neueren", "beschädigt oder keine", "keine Sicherung", "beschädigt"].find((word) => error.message.includes(word));
+  }
+};
+const altered = (change) => {
+  const file = JSON.parse(packBackup(SAVED, LOOK, 5));
+  change(file);
+  return refusal(JSON.stringify(file));
+};
+await test("Sicherung: kommt genau so zurück, ohne Key und Merker", () => {
+  const now = new Date(2026, 11, 5, 12);
+  const text = packBackup({ ...SAVED, syncing: true, clearBrowser: true, csfloatKey: "geheim" }, LOOK, 5, now);
+  eq(parseBackup(text, 5), { savedAt: now, entries: 2, look: LOOK, data: SAVED });
+  eq([/geheim|syncing"|clearBrowser/.test(text), backupName(now)], [false, "skinledger-sicherung-2026-12-05.json"]);
+  // Merker in einer veränderten Datei gelten auch nicht. Ältere Daten sind erlaubt.
+  eq(altered((f) => Object.assign(f.data, { syncing: true, schema: 4 })), "angenommen");
+  eq([countEntries(SAVED), hasData(SAVED), hasData({}), hasData({ ledger: { market: { entries: [] } }, mode: "both" })], [2, true, false, false]);
+});
+await test("Sicherung: fremde und neuere Dateien werden erkannt", () => {
+  eq(["", "Hallo", packBackup(SAVED, LOOK, 5).slice(0, -20)].map(refusal), Array(3).fill("beschädigt oder keine"));
+  eq(["null", "[]", "{}", '"SkinLedger"', '{"app":"SkinLedger"}'].map(refusal), Array(5).fill("keine Sicherung"));
+  eq([(f) => (f.format = FORMAT + 1), (f) => (f.schema = 6), (f) => (f.data.schema = 6), (f) => Object.assign(f, { format: 9, data: null })].map(altered), Array(4).fill("neueren"));
+});
+await test("Sicherung: beschädigter Aufbau wird abgelehnt", () => {
+  const changes = [
+    (f) => delete f.data, (f) => (f.data = []), (f) => delete f.look, (f) => (f.look.accent = 1), (f) => (f.look["christmas-volume"] = "laut"),
+    (f) => delete f.savedAt, (f) => (f.savedAt = "gestern"), (f) => (f.format = "1"), (f) => delete f.schema,
+    (f) => (f.data.ledger = null), (f) => (f.data.ledger.market = null), (f) => delete f.data.ledger.market.entries, (f) => (f.data.ledger.market.marks = []),
+    (f) => delete f.data.ledger.market.entries[0].name, (f) => (f.data.ledger.market.entries[0].time = 9e15), (f) => (f.data.ledger.market.entries[0].cents = "12"),
+    (f) => (f.data.rates["2026-12-24"] = 0), (f) => (f.data.inventory.items = {}), (f) => (f.data.inventory.items = [{ name: "A" }]),
+    (f) => delete f.data.history.events, (f) => (f.data.history.looks = { A: null }), (f) => (f.data.history.events[0].items[0].change = 1e12),
+    (f) => f.data["float:AK-47 | Redline (Field-Tested)"].d.push(20001), (f) => (f.data["float:B"] = null), (f) => (f.data.alerts = { offers: 5 }),
+  ];
+  eq(changes.map(altered), changes.map(() => "beschädigt"));
+});
+
+await test("Erweiterung: Versionen vergleichen", () => {
+  const cases = [["1.10.0", "1.9.0", 1], ["1.9.0", "1.10.0", -1], ["1.1.0", "1.1.0", 0], ["1.1", "1.1.0", 0], ["2.0.0", "1.99.99", 1], ["1.1.0.1", "1.1.0", 1], [undefined, "0.0.1", -1], ["0.0.1", null, 1], [undefined, undefined, 0]];
+  for (const [a, b, order] of cases) eq([a, b, compareVersions(a, b)], [a, b, order]);
+});
+await test("Erweiterung: was bei welcher Version zu tun ist", () => {
+  const cases = [
+    [{ version: "1.10.0", folder: "1.10.0" }, null],
+    [{ version: "1.9.0", folder: "1.10.0" }, "reload"],
+    [{ version: "1.9.0", folder: "1.9.0" }, "load"],
+    [{ version: "1.11.0", folder: "1.11.0" }, "app"],
+    // 1.0.0 nennt keine Version. Im Ordner des Programms kennt reader.js trotzdem die neue.
+    [{ folder: "1.10.0" }, "reload"], [{}, "load"],
+    [{ version: "1.10.0", folder: "1.10.0", outdated: true }, "reload"], [{ version: "1.10.0", folder: "1.9.0", outdated: true }, "load"],
+    // Anderes Protokoll, vielleicht ohne Antwort auf die Frage nach der Version.
+    [{ bridge: -1 }, "load"], [{ bridge: 1 }, "app"], [{ version: "1.9.0", folder: "1.10.0", bridge: -1 }, "reload"],
+  ];
+  for (const [install, task] of cases) eq([install, extensionTask({ shipped: "1.10.0", ...install })], [install, task]);
+});
+await test("Preisalarm: Eingabe", () => {
+  const cases = {
+    "35": 3500, "35,5": 3550, "35,50": 3550, " 35,50 € ": 3550, "35,50 EUR": 3550, "35.50": 3550, "1.234,50": 123450, "1.234": 123400, "1234,5": 123450, "0,03": 3, "1.000.000": 1e8,
+    "": null, "abc": null, "0": null, "0,00": null, "-5": null, "35,505": null, "1,234.56": null, "12.34.56": null, "0.500": null, "35,": null, "1e3": null, "35 bis 40": null, "2.000.000": null,
+  };
+  for (const [text, cents] of Object.entries(cases)) eq([text, parsePrice(text)], [text, cents]);
+  eq(parsePrice(null), null);
+});
+await test("Preisalarm: jedes Erreichen wird einmal gemeldet", () => {
+  for (const [side, prices] of [["below", [3100, 3000, 2900, 3010, 2990, 3059, 2990, 3060, 3000]], ["above", [2900, 3000, 3100, 2990, 3010, 2941, 3010, 2940, 3000]]]) {
+    let list = setAlert([], { name: "A", side, target: 3000 }, prices[0]);
+    const reported = prices.map((price) => {
+      const checked = checkAlerts(list, { A: price });
+      list = checked.list;
+      return checked.hits.length;
+    });
+    // Knapp hinter dem Ziel zählt noch nicht als zurück, erst ab 2 %.
+    eq([side, reported], [side, [0, 1, 0, 0, 0, 0, 0, 0, 1]]);
+  }
+  eq([rearmAt({ side: "below", target: 5 }), rearmAt({ side: "above", target: 5 })], [6, 4]);
+});
+await test("Preisalarm: beim Setzen schon erreicht", () => {
+  const [met] = setAlert([], { name: "A", side: "below", target: 3000 }, 2500);
+  eq([met.armed, checkAlerts([met], { A: 2400 }).hits.length], [false, 0]);
+  const back = checkAlerts([met], { A: 3200 }).list;
+  eq(checkAlerts(back, { A: 2999 }).hits.map((h) => h.price), [2999]);
+  // Ohne bekannten Preis ließ sich beim Setzen nichts dazu sagen, dann wird gemeldet.
+  eq(checkAlerts(setAlert([], { name: "A", side: "above", target: 3000 }, null), { A: 3000 }).hits.length, 1);
+});
+await test("Preisalarm: ein fehlender Preis ist nicht 0", () => {
+  const list = [{ name: "A", side: "below", target: 3000, armed: true }, { name: "B", side: "above", target: 3000, armed: false }];
+  for (const prices of [{}, { A: 0, B: 0 }, { A: null, B: undefined }, { A: NaN }]) eq(checkAlerts(list, prices), { list, hits: [] });
+});
+await test("Preisalarm: je Skin und Richtung einer", () => {
+  let list = setAlert([], { name: "A", side: "below", target: 3000 }, 3500);
+  list = setAlert(list, { name: "A", side: "above", target: 4000 }, 3500);
+  list = setAlert(list, { name: "B", side: "below", target: 100 }, null);
+  list = setAlert(list, { name: "A", side: "below", target: 2000 }, 3500);
+  eq(list.map((a) => [a.name, a.side, a.target]), [["A", "above", 4000], ["B", "below", 100], ["A", "below", 2000]]);
+  eq(removeAlert(list, "A", "below").map((a) => a.target), [4000, 100]);
+  eq([cleanList([...list, null, {}, { name: "C", side: "toString", target: 5 }, { name: "C", side: "below", target: "x" }]).length, cleanList(undefined), cleanList({})], [3, [], []]);
+});
+await test("Preisalarm: Text der Meldung", () => {
+  const hit = (name, price) => ({ name, side: "below", target: 3600, price });
+  const plain = (cents) => `${cents / 100} €`;
+  eq(describeHits([hit("AK-47 | Redline (Field-Tested)", 3540)], plain), { title: "AK-47 | Redline (Field-Tested) kostet jetzt 35.4 €", body: "Dein Ziel: unter 36 €", open: "AK-47 | Redline (Field-Tested)" });
+  const many = describeHits(["A", "B", "C", "D", "E"].map((name) => hit(name, 3500)), plain);
+  const rows = many.body.split("\n");
+  eq([many.title, rows.length, rows.at(-1), many.open], ["5 Preisalarme erreicht", 4, "und 2 weitere", ""]);
+});
+await test("Preisalarm: jüngster Kurs", () => {
+  eq(latestRate({ "2026-12-22": 1.1, "2026-12-24": 1.2 }, { "2026-12-23": 1.3 }), { day: "2026-12-24", value: 1.2 });
+  eq([latestRate(), latestRate({}, undefined)], [null, null]);
+});
+await test("Update: Neustart nur, wenn er nichts unterbricht", () => {
+  const ready = { phase: "ready", version: "1.2.0" }, idle = { busy: false, open: false };
+  const free = (state, now) => Boolean(describeUpdate(state, now).free);
+  eq([free(ready, idle), free(ready, { busy: true, open: false }), free(ready, { busy: false, open: true })], [true, false, false]);
+  // Sonst würde ein zweiter Installer starten.
+  for (const phase of ["none", "available", "loading", "installing"]) eq([phase, free({ ...ready, phase }, idle)], [phase, false]);
+});
+await test("Update: Symbol und Meldung", () => {
+  const idle = { busy: false, open: false };
+  eq(describeUpdate({ phase: "none" }, idle), {});
+  eq(describeUpdate({ phase: "available", version: "1.2.0" }, idle), { label: "Update auf 1.2.0 laden" });
+  eq(describeUpdate({ phase: "loading", version: "1.2.0", percent: 42 }, idle), { label: "Update auf 1.2.0 wird geladen: 42 %" });
+  eq(Boolean(describeUpdate({ phase: "available", version: "1.2.0", failed: true }, idle).note), true);
+});
+await test("Programm und Erweiterung haben dieselbe Version", () => eq([manifest.version, lock.version, lock.packages[""].version], Array(3).fill(program.version)));
+
+lines.push(failed ?`${failed} FEHLGESCHLAGEN` : `ALLE ${lines.length} BESTANDEN`);
 document.getElementById("out").textContent = lines.join("\n");
 document.title = failed ? "FEHLER" : "BESTANDEN";

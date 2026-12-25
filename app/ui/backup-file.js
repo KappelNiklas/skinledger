@@ -1,0 +1,89 @@
+/** Inhalt einer Sicherungsdatei: packen und vor dem Laden vollständig prüfen. Ohne Speicher und Oberfläche. */
+const APP = "SkinLedger";
+const TYPE = "backup";
+/** Höher zählen, wenn sich der Aufbau der Datei selbst ändert. */
+export const FORMAT = 1;
+/** Gilt nur für diesen Rechner und diesen Moment. Der Key steht hier nur, falls er je im Speicher landet. */
+const LEFT_OUT = new Set(["syncing", "clearBrowser", "csfloatKey"]);
+
+/** Fehler mit einer Meldung, die direkt in der Oberfläche stehen darf. */
+export class BackupError extends Error {}
+
+const withoutLeftOut = (data) => Object.fromEntries(Object.entries(data).filter(([key]) => !LEFT_OUT.has(key)));
+
+export const packBackup = (saved, look, schema, now = new Date()) =>
+  JSON.stringify({ app: APP, type: TYPE, format: FORMAT, schema, savedAt: now.toISOString(), look, data: withoutLeftOut(saved) });
+
+export function backupName(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `skinledger-sicherung-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+}
+
+export const countEntries = (data) => Object.values(data.ledger ?? {}).reduce((sum, source) => sum + (source.entries?.length ?? 0), 0);
+
+/** Gibt es etwas, das beim Laden verloren ginge? Einstellungen allein zählen nicht. */
+export const hasData = (data) => Boolean(countEntries(data) || data.inventory?.items?.length || data.history?.events?.length);
+
+// ---------- Prüfung. Sie lässt nichts durch, woran die Oberfläche beim nächsten Start scheitern würde.
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const isText = (value) => typeof value === "string";
+const isNumber = Number.isFinite;
+const optional = (test) => (value) => value === undefined || value === null || test(value);
+const listOf = (test) => (value) => Array.isArray(value) && value.every(test);
+const mapOf = (test) => (value) => isObject(value) && Object.values(value).every(test);
+const shape = (fields) => (value) => isObject(value) && Object.entries(fields).every(([key, test]) => test(value[key]));
+
+/** Bis zum Jahr 2100. Ein Datum weit daneben ergäbe Diagramme mit Millionen Monaten. */
+const isTime = (value) => isNumber(value) && value >= 0 && value < 4.1e12;
+const isDay = (value) => Number.isInteger(value) && value >= 0 && value < 47500;
+const isCount = (value) => Number.isInteger(value) && Math.abs(value) < 1e6;
+
+const isEntry = shape({ name: isText, kind: isText, time: optional(isTime), cents: optional(isNumber), currency: optional(isText), feeCents: optional(isNumber) });
+const isCash = shape({ time: optional(isTime), cents: isNumber });
+const isSource = shape({
+  entries: listOf(isEntry), cash: optional(listOf(isCash)), icons: optional(isObject), colors: optional(isObject), error: optional(isText),
+  trades: optional(shape({ buyer: listOf(isEntry), seller: listOf(isEntry) })), proceeds: optional(isObject), unknownTypes: optional(listOf(isText)),
+  marks: optional(isObject),
+});
+const isItems = listOf(shape({ name: isText, count: isCount }));
+const isPrice = (value) => shape({ at: isTime, d: listOf(isDay), c: listOf(isNumber) })(value) && value.d.length === value.c.length;
+
+const KNOWN = {
+  ledger: mapOf(isSource),
+  rates: mapOf((rate) => isNumber(rate) && rate > 0),
+  inventory: optional(shape({ items: optional(isItems), floatPrices: optional(mapOf(optional(isNumber))), error: optional(isText) })),
+  history: optional(shape({
+    events: listOf(shape({ time: isTime, about: isText, items: listOf(shape({ name: optional(isText), change: isCount })) })),
+    looks: mapOf(isObject), older: optional(isObject), stock: optional(shape({ at: isTime, items: isItems })), error: optional(isText),
+  })),
+  schema: optional(Number.isInteger),
+  mode: optional(isText),
+  entriesView: optional(isText),
+  autoSync: optional(isNumber),
+  triedAt: optional(isNumber),
+  alerts: optional(shape({ list: optional(Array.isArray), checkedAt: optional(isTime), offers: optional(mapOf(optional(isNumber))), rates: optional(mapOf(isNumber)) })),
+};
+const isVolume = (value) => value === undefined || (/^\d{1,3}$/.test(value) && Number(value) <= 100);
+const isLook = (look) => mapOf(isText)(look) && isVolume(look["christmas-volume"]);
+
+/** Liest eine Sicherung: { savedAt, entries, look, data }. Passt etwas nicht, wirft sie einen BackupError. */
+export function parseBackup(text, schema) {
+  let file;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    throw new BackupError("Diese Datei ist beschädigt oder keine Sicherung von SkinLedger.");
+  }
+  if (!isObject(file) || file.app !== APP || file.type !== TYPE) throw new BackupError("Diese Datei ist keine Sicherung von SkinLedger.");
+  // Vor dem Aufbau, denn den kann eine neuere Version geändert haben.
+  if (file.format > FORMAT || file.schema > schema || file.data?.schema > schema) {
+    throw new BackupError("Diese Sicherung stammt aus einer neueren Version von SkinLedger. Aktualisiere zuerst das Programm.");
+  }
+  const { data, look } = file;
+  const savedAt = new Date(isText(file.savedAt) ? file.savedAt : NaN);
+  const usable = Number.isInteger(file.format) && Number.isInteger(file.schema) && isTime(savedAt.getTime()) && isLook(look) && isObject(data)
+    && Object.entries(data).every(([key, value]) => (key.startsWith("float:") ? isPrice(value) : !Object.hasOwn(KNOWN, key) || KNOWN[key](value)));
+  if (!usable) throw new BackupError("Diese Sicherung ist beschädigt und lässt sich nicht laden.");
+  return { savedAt, entries: countEntries(data), look, data: withoutLeftOut(data) };
+}

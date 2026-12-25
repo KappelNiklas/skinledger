@@ -59,10 +59,35 @@ nav a[aria-current] { color: var(--accent); background: var(--tint); }
 #browser i { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
 #browser.on i { background: var(--ok); border-color: var(--ok); }
 
+/* Neue Version: Pfeil, beim Laden in einem Ring, der sich füllt */
+.actions:has(#update:not([hidden])) { grid-template-columns: 1fr auto; }
+.actions > * { grid-column: 1 / -1; }
+.actions:has(#update:not([hidden])) #open-settings { grid-column: 1; }
+.actions > #update { grid-column: 2; display: grid; place-items: center; padding: 9px 11px; color: var(--accent); }
+#update svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+#update circle { stroke: var(--grid); }
+#update .done { stroke: var(--accent); stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--done)); rotate: -90deg; transform-origin: center; transition: stroke-dashoffset .3s; }
+#update.available circle, #update:not(.available) .tray { display: none; }
+#update:not(.available) { cursor: default; }
+#update:not(.available):hover { background: none; }
+#update:not(.available) path { scale: .8; transform-origin: 12px 9.5px; translate: 0 2.5px; }
+
+/* Anleitungen beim ersten Start */
+.guide { gap: 18px; padding: 34px 36px; }
+.guide > p { max-width: 70ch; }
+.steps { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 24px; counter-reset: step; }
+.steps li { position: relative; display: grid; gap: 6px; padding-left: 52px; min-height: 36px; counter-increment: step; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--tint); color: var(--accent); font: 700 18px var(--display); }
+.steps p { color: var(--muted); max-width: 66ch; }
+.steps .row { margin-top: 6px; }
+.steps code { padding: 9px 13px; border-radius: 9px; background: var(--raised); font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+.restore { display: grid; gap: 10px; justify-items: start; padding-top: 18px; border-top: 1px solid var(--line); }
+.restore .hint { max-width: 70ch; }
+
 /* Meldungen */
-#source-status { display: grid; gap: 6px; font-size: 15px; padding: 14px 18px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
-#source-status .bad { color: var(--bad); }
-#source-status button { margin: 8px 0 0; display: block; padding: 6px 14px; }
+#source-status, #update-note { display: grid; gap: 6px; font-size: 15px; padding: 14px 18px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+#source-status .bad, #update-note .bad { color: var(--bad); }
+#source-status button, #update-note button { margin: 8px 0 0; display: block; padding: 6px 14px; }
 #source-status .ok { color: var(--ok); }
 #source-status .busy { color: var(--muted); }
 #price-progress { display: grid; gap: 9px; font-size: 15px; color: var(--muted); }
@@ -334,6 +359,7 @@ dialog input:not([type=radio]) { width: 100%; flex: none; }
 #settings h2 { font-size: 27px; margin-bottom: 6px; }
 #settings section { padding: 18px 20px; gap: 12px; border-radius: 14px; }
 #settings h3, #accent legend, .switch { font-family: var(--display); font-size: 19px; font-weight: 700; }
+.choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; font-weight: 500; }
 button.danger { color: var(--bad); }
 button.danger:hover:not(:disabled) { border-color: var(--bad); }
 #skin { width: min(900px, calc(100vw - 32px)); }
@@ -367,15 +393,34 @@ button.danger:hover:not(:disabled) { border-color: var(--bad); }
 #accent:disabled { opacity: .45; }
 #accent:disabled * { cursor: default; }
 
+/* Preisalarme */
+.alert-mark { position: absolute; top: 11px; right: 11px; display: grid; place-items: center; width: 29px; height: 27px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--accent); }
+.alert-mark svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#skin-alerts { padding: 20px 22px; border: 0; border-radius: 14px; background: var(--raised); }
+.alert-forms { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; }
+#skin-alerts form { gap: 8px; align-content: start; min-width: 0; }
+#skin-alerts button.quiet { background: var(--card); }
+#skin-alerts .hint:empty { display: none; }
+.euro { position: relative; flex: 1 1 110px; min-width: 0; }
+.euro::after { content: "€"; position: absolute; right: 13px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+.euro input { padding: 9px 32px 9px 13px; background: var(--card); font-variant-numeric: tabular-nums; }
+.wrong input { border-color: var(--bad); }
+.wrong .hint { color: var(--bad); }
+#alert-list li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+#alert-list li > div { min-width: 0; }
+#alert-list button.quiet { flex: none; padding: 6px 14px; }
+button.link { padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; text-align: left; overflow-wrap: anywhere; }
+button.link:hover:not(:disabled) { background: none; color: var(--accent); }
+
 /* Weihnachten */
 #snow { position: fixed; inset: 0; z-index: 6; width: 100%; height: 100%; pointer-events: none; }
 #music svg { width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #music:not(.off) .mute, #music.off .waves { display: none; }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; cursor: pointer; }
-dialog .switch input { appearance: none; position: relative; flex: none; width: 46px; height: 26px; margin: 0; padding: 0; border: 1px solid var(--muted); border-radius: 13px; background: var(--raised); cursor: pointer; transition: background .15s; }
-.switch input::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: translate .15s; }
-.switch input:checked { background: var(--fill, var(--accent)); border-color: transparent; }
-.switch input:checked::before { background: var(--on-fill, var(--on-accent)); translate: 20px 0; }
+dialog input[role=switch] { appearance: none; position: relative; flex: none; width: 46px; height: 26px; margin: 0; padding: 0; border: 1px solid var(--muted); border-radius: 13px; background: var(--raised); cursor: pointer; transition: background .15s; }
+[role=switch]::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: translate .15s; }
+[role=switch]:checked { background: var(--fill, var(--accent)); border-color: transparent; }
+[role=switch]:checked::before { background: var(--on-fill, var(--on-accent)); translate: 20px 0; }
 #christmas-sound { display: flex; align-items: center; gap: 16px; width: 100%; font-weight: 500; }
 dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; background: none; accent-color: var(--fill); }
 
@@ -402,9 +447,13 @@ dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; backgrou
   nav svg { width: 19px; height: 19px; }
   .actions { gap: 6px; }
   .actions button { padding: 6px 9px; font-size: 14.5px; }
+  .actions > #update { padding: 5px 7px; }
+  #update svg { width: 20px; height: 20px; }
   #music svg { margin: 0; }
   #music-text { display: none; }
   .columns, .columns.even { grid-template-columns: 1fr; }
+  .guide { padding: 22px 18px; }
+  .steps li { padding-left: 46px; }
   section { padding: 20px 17px; }
   .result, #inventory-result { grid-template-columns: minmax(0, 1fr); padding: 22px 18px; }
   .result-total + .result-parts, .result-side { border-top: 1px solid var(--line); padding-top: 22px; }
@@ -430,8 +479,13 @@ dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; backgrou
   .skin-head .item-image { height: 150px; }
   .skin-head > :last-child { padding-right: 0; }
   .skin-head h2 { font-size: 26px; }
+  .alert-forms { grid-template-columns: 1fr; }
+  #skin-alerts { padding: 17px 16px; }
 }
 @media (max-width: 500px) {
+  /* Mit dem Symbol fürs Update würde die Zeile sonst umbrechen. Das Zeichen steht ja noch da. */
+  .sidebar:has(#update:not([hidden])) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #skin-alerts button { padding: 9px 12px; }
   .swatch { flex-direction: column; gap: 5px; padding: 10px 4px 7px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

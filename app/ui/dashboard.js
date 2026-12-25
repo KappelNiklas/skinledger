@@ -4,12 +4,17 @@ import { buildSkins } from "./lib/portfolio.js";
 import { buildPast } from "./lib/stock.js";
 import { SourceError, pool } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
-import { NO_BROWSER, browserReady, browserStatus, clearBrowser, installState, loadPrice, onBrowserStatus, openExtensionPage, savedInBrowser, syncHistory, syncInventory, syncRates, syncSource } from "./browser.js";
+import { NO_BROWSER, browserReady, browserStatus, clearBrowser, installState, loadPrice, onBrowserStatus, openExtensionPage, savedInBrowser, syncHistory, syncInventory, syncRates, syncSource, taskFor } from "./browser.js";
+import { CHECK_EVERY_MS, DEFAULT_DAYS, isDue } from "./auto-sync.js";
+import { initBackup } from "./backup.js";
+import { copyFolder, initGuide, showFolder } from "./guide.js";
 import { store } from "./store.js";
 import { initSpending, renderSpending } from "./view-spending.js";
 import { initAccentPicker } from "./theme.js";
-import { initChristmas } from "./christmas.js";
-import { initSkins, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
+import { initChristmas, restChristmas } from "./christmas.js";
+import { initUpdate } from "./update.js";
+import { initAlerts } from "./view-alerts.js";
+import { initSkins, openByName, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
 
 const PRICE_KEY = "float:";
 const SCHEMA = 5;
@@ -20,12 +25,14 @@ const PRICES_AT_ONCE = 6;
 const RENDER_EVERY_MS = 4000;
 
 const state = {
-  ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, offline: false, mode: "spent", entriesView: "list",
+  ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, task: null, offline: false, guide: false, mode: "spent", entriesView: "list",
   // Verkaufsverläufe in Dollar wie gespeichert, daraus berechnete Preise in Euro für die Anzeige.
   rawPrices: {}, prices: {},
   entries: [], cash: [], skins: [],
   // Frühere Bestände, siehe buildPast. null, solange der Inventarverlauf fehlt.
   past: null,
+  // Nach wie vielen Tagen von selbst aktualisiert wird und wann es zuletzt versucht wurde.
+  autoSync: DEFAULT_DAYS, triedAt: null,
 };
 const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: renderSkins };
 const activeView = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "ausgaben");
@@ -37,7 +44,19 @@ let pricing = false;
 const fetching = new Map();
 let toEur = null;
 
+/** Hinweise zu dem, was mit der Erweiterung zu tun ist, siehe extension-version.js. */
+const TASKS = {
+  reload: ["Neue Version der Erweiterung", "Dein Browser benutzt noch die alte. Klicke auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil."],
+  load: ["Alte Erweiterung", "Dein Browser benutzt eine alte Kopie aus einem anderen Ordner. Klicke auf der Erweiterungsseite auf „Entpackte Erweiterung laden“ und wähle den Ordner von diesem Programm. Entferne die alte vorher nicht, sonst sind ihre gespeicherten Daten weg."],
+  app: ["Altes Programm", "Die Erweiterung in deinem Browser ist neuer als dieses Programm. Installiere die neue Version von SkinLedger, an der Erweiterung musst du nichts ändern."],
+};
+
 function renderStatus() {
+  const button = (textContent, onClick) => {
+    const made = el("button", { type: "button", className: "quiet", textContent });
+    made.addEventListener("click", () => onClick(made));
+    return made;
+  };
   const problem = (name, text) => el("li", { className: "bad" }, el("strong", { textContent: `${name}: ` }), text);
   const problems = SOURCES.filter((s) => state.ledger[s.id]?.error).map((s) => {
     const { error, entries } = state.ledger[s.id];
@@ -47,21 +66,34 @@ function renderStatus() {
   if (state.history?.error) problems.push(problem("Inventarverlauf", state.history.error));
   if (state.ratesError) problems.push(problem("Wechselkurse", state.ratesError));
   if (state.priceError) problems.push(problem("Preisverläufe", state.priceError));
-  if (state.offline) problems.unshift(problem("Browser", NO_BROWSER));
+  if (state.offline) {
+    const help = button("Erweiterung einrichten", () => {
+      state.guide = true;
+      render();
+    });
+    const item = problem("Browser", `${NO_BROWSER} Öffnet ein Klick auf das SkinLedger-Symbol noch eine Webseite, ist die alte Erweiterung geladen. Lade dann die neue aus dem Ordner, den dir „Erweiterung einrichten“ zeigt.`);
+    item.append(help);
+    problems.unshift(item);
+  }
   if (browserStatus().blocked) {
     problems.unshift(problem("Browser", "Ein anderes Programm belegt die Verbindung zur Erweiterung. Starte den Rechner neu und öffne SkinLedger dann noch einmal."));
   }
-  if (browserStatus().tooOld) {
-    problems.unshift(problem("Browser", "Programm und Erweiterung haben nicht dieselbe Version. Bringe beide auf den neuesten Stand."));
+  const extensionPage = () => button("Erweiterungsseite öffnen", () => openExtensionPage().catch(console.error));
+  const { connected, tooOld } = browserStatus();
+  // Neue Berechtigungen gelten erst nach dem Neuladen, vorher führt dieser Hinweis in die Irre.
+  if (connected && state.blocked.length && !state.outdated) {
+    const item = problem("Kein Zugriff", `Der Browser erlaubt SkinLedger den Zugriff auf ${state.blocked.join(", ")} nicht. Stelle auf der Erweiterungsseite unter „Details“ den Websitezugriff auf „Auf allen Websites“.`);
+    item.append(extensionPage());
+    problems.unshift(item);
   }
-  if (state.outdated || state.blocked.length) {
-    const text = state.outdated
-      ? "Es gibt eine neue Version der Erweiterung. Klicke auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil. "
-      : `Der Browser erlaubt SkinLedger den Zugriff auf ${state.blocked.join(", ")} nicht. Stelle auf der Erweiterungsseite unter „Details“ den Websitezugriff auf „Auf allen Websites“. `;
-    const open = el("button", { type: "button", className: "quiet", textContent: "Erweiterungsseite öffnen" });
-    open.addEventListener("click", () => openExtensionPage().catch(console.error));
-    const item = problem(state.outdated ? "Neu laden nötig" : "Kein Zugriff", text);
-    item.append(open);
+  if (connected && state.task) {
+    const item = problem(...TASKS[state.task]);
+    // Rot nur, wenn bis dahin nichts geladen wird.
+    if (!state.outdated && !tooOld) item.className = "";
+    const buttons = el("div", { className: "row" });
+    if (state.task !== "app") buttons.append(extensionPage());
+    if (state.task === "load") buttons.append(button("Pfad kopieren", copyFolder), button("Ordner zeigen", showFolder));
+    item.append(buttons);
     problems.unshift(item);
   }
   $("source-status").replaceChildren(...problems);
@@ -71,15 +103,18 @@ function renderStatus() {
 function render() {
   const hasData = state.entries.length > 0 || Boolean(state.inventory?.items?.length);
   const active = activeView();
-  $("empty").hidden = hasData;
-  for (const id of Object.keys(VIEWS)) $(`view-${id}`).hidden = !hasData || id !== active;
+  const { connected } = browserStatus();
+  const guide = !hasData || state.guide;
+  $("setup").hidden = !guide || connected;
+  $("empty").hidden = !guide || !connected;
+  for (const id of Object.keys(VIEWS)) $(`view-${id}`).hidden = guide || id !== active;
   document.querySelectorAll("nav a").forEach((a) => {
     if (a.hash === `#${active}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
   if (!syncing) renderStatus();
   showTooltip(null);
-  if (hasData) VIEWS[active]();
+  if (!guide) VIEWS[active]();
 }
 
 function rebuild() {
@@ -219,7 +254,8 @@ async function sync() {
   $("source-status").hidden = false;
   try {
     // Jeder Teil wird gleich gespeichert. Wer die Seite währenddessen neu lädt, macht dort weiter.
-    await store.set({ syncing: true });
+    state.triedAt = Date.now();
+    await store.set({ syncing: true, triedAt: state.triedAt });
     const key = await native.readKey();
     Object.assign(state, await installState().catch(() => ({})));
     await Promise.all(SOURCES.map(async ({ id }) => {
@@ -266,8 +302,26 @@ async function sync() {
   await loadPrices();
 }
 
+/** Ob jetzt von selbst aktualisiert werden soll. Das erste Laden bleibt dem Klick überlassen. */
+async function isOld() {
+  const key = await native.readKey();
+  const { connected, tooOld } = browserStatus();
+  const hasData = state.entries.length || state.inventory?.items?.length;
+  // Nach dem Aufwachen fehlt oft noch das Netz. Der Versuch würde scheitern und den nächsten verzögern.
+  if (syncing || !connected || tooOld || state.outdated || !hasData || !navigator.onLine) return false;
+  // Ohne Key kann CSFloat nie aktuell werden und zählt deshalb nicht mit.
+  const parts = [...SOURCES.filter(({ id }) => id !== "csfloat" || key).map(({ id }) => state.ledger[id]), state.history, state.inventory];
+  return isDue({ now: Date.now(), days: state.autoSync, synced: parts.map((part) => part?.syncedAt), tried: state.triedAt });
+}
+
+async function syncIfOld() {
+  await greeting;
+  if (await isOld()) sync();
+}
+
 $("sync").addEventListener("click", sync);
 addEventListener("hashchange", () => {
+  state.guide = false;
   render();
   document.body.scrollTop = 0;
 });
@@ -288,6 +342,11 @@ $("settings-close").addEventListener("click", () => $("settings").close());
 $("settings").addEventListener("close", async () => {
   if ($("settings").returnValue !== "save") return;
   await native.writeKey($("key").value.trim());
+});
+$("auto-sync").addEventListener("change", async () => {
+  state.autoSync = Number($("auto-sync").value);
+  await store.set({ autoSync: state.autoSync });
+  syncIfOld();
 });
 $("reload-all").addEventListener("click", async () => {
   if (syncing) return;
@@ -340,25 +399,37 @@ async function greet() {
   }
   Object.assign(state, await installState());
   if (!syncing) renderStatus();
-  // Nach dem Öffnen gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt.
+  // Nach dem Öffnen gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt, oder alles, wenn er zu alt ist.
   if (state.outdated) return;
   const incomplete = state.entries.length && (saved.schema !== SCHEMA || !saved.history);
-  if (saved.syncing || incomplete) sync();
+  if (saved.syncing || incomplete || await isOld()) sync();
   else if (!syncing) loadPrices({ onlyMissing: true });
+}
+
+/** Versteht die Erweiterung ein anderes Protokoll, kommt auf die Frage nach ihrer Version vielleicht nie eine Antwort. */
+async function checkOldBridge() {
+  state.task = await taskFor();
+  renderStatus();
+  Object.assign(state, await installState());
+  renderStatus();
 }
 
 function watchBrowser() {
   onBrowserStatus(({ connected, tooOld }) => {
     $("browser").className = connected ? "on" : "";
     $("browser-text").textContent = connected ? "Browser verbunden" : "Browser nicht verbunden";
-    if (connected) state.offline = false;
-    if (!syncing) renderStatus();
+    if (connected) state.offline = state.guide = false;
+    else state.task = null;
+    render();
     if (connected && !tooOld) greeting = greet().catch(console.error);
+    if (tooOld) checkOldBridge().catch(console.error);
   });
 }
 
 async function start() {
   initAccentPicker();
+  initGuide();
+  initBackup({ schema: SCHEMA, keep: CLEAR_KEY, isSyncing: () => syncing });
   initChristmas();
   const saved = await store.all();
   initSpending(state, () => store.set({ mode: state.mode, entriesView: state.entriesView }));
@@ -369,8 +440,13 @@ async function start() {
   }
   // Reste älterer Versionen: Steam-Preise und der selbst geführte Bestand vor dem Inventarverlauf.
   await store.remove(...Object.keys(saved).filter((key) => key.startsWith("price:") || key === "stock"));
+  Object.assign(state, { autoSync: saved.autoSync ?? DEFAULT_DAYS, triedAt: saved.triedAt ?? null });
+  $("auto-sync").value = state.autoSync;
+  initAlerts(state, saved.alerts, { openSkin: openByName, onChange: render, onHidden: restChristmas });
   rebuild();
   watchBrowser();
+  setInterval(syncIfOld, CHECK_EVERY_MS);
+  initUpdate({ isBusy: () => syncing || pricing });
 }
 
 start();

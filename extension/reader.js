@@ -4,6 +4,7 @@
  */
 import { ADDRESS, BRIDGE } from "./lib/bridge.js";
 import { backgroundTask } from "./lib/background-task.js";
+import { folderVersion } from "./lib/install.js";
 import { syncHistory, syncInventory, syncRates, syncSource } from "./lib/ledger.js";
 import { loadPrice } from "./lib/prices.js";
 import { SourceError } from "./lib/util.js";
@@ -11,7 +12,9 @@ import { SourceError } from "./lib/util.js";
 /** Mehr kann das Programm nicht verlangen. Alles davon liest nur. */
 const CALLS = {
   syncSource, syncHistory, syncInventory, syncRates, loadPrice,
-  install: () => backgroundTask("install"),
+  // Diese Seite kommt immer frisch aus dem Ordner, background.js erst nach dem Neuladen der Erweiterung.
+  // Nur so ist `folder` auch bekannt, solange dort noch 1.0.0 läuft.
+  install: async () => ({ folder: await folderVersion(), ...(await backgroundTask("install")) }),
   openExtensionPage: () => backgroundTask("openExtensionPage"),
   // Stand aus der Zeit, als SkinLedger noch ganz im Browser lief.
   saved: async () => ({ data: await backgroundTask("saved"), look: { ...localStorage } }),

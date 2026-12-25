@@ -2,14 +2,18 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { BrowserWindow, Menu, app, ipcMain, nativeTheme, protocol, safeStorage, screen, shell } from "electron";
+import { HIDDEN, startBackground, wantsHidden } from "./background.js";
 import { startLink } from "./link.js";
+import { cameBackHidden, startUpdate } from "./update.js";
 
 const ROOT = path.join(import.meta.dirname, "..");
 /** Oberfläche zuerst, dann was sie mit der Erweiterung teilt: lib, Schriften, Farben. */
 const FOLDERS = [path.join(ROOT, "app", "ui"), path.join(ROOT, "extension")];
+/** Der Browser kann die Erweiterung nur aus einem echten Ordner laden, nicht aus dem gepackten Programm. */
+const EXTENSION = path.join(app.isPackaged ? process.resourcesPath : ROOT, "extension");
 const HOME = "app://skinledger/dashboard.html";
-const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".woff2": "font/woff2", ".mp3": "audio/mpeg" };
-// Nach draußen gehen aus dem Fenster nur Artikelbilder. Alles andere lädt die Erweiterung.
+const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".mp3": "audio/mpeg" };
+// Nach draußen gehen aus dem Fenster nur Artikelbilder. Alles andere laden die Erweiterung und für die Preisalarme background.js.
 const POLICY = "default-src 'self'; img-src 'self' data: https://community.akamai.steamstatic.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 // Eigener Datenordner, etwa zum Ausprobieren neben dem echten.
@@ -21,6 +25,10 @@ protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: t
 
 let window = null;
 let link = null;
+let background = null;
+let update = null;
+/** Gesetzt, bis ein zuletzt maximiertes Fenster zum ersten Mal zu sehen ist. */
+let maximizeLater = false;
 
 async function serve(request) {
   const url = new URL(request.url);
@@ -50,10 +58,16 @@ function savedBounds() {
   }
 }
 
+function reveal() {
+  if (maximizeLater) window.maximize();
+  else window.show();
+  maximizeLater = false;
+}
+
 function show() {
   if (!window) return;
   if (window.isMinimized()) window.restore();
-  window.show();
+  reveal();
   // Windows lässt ein Programm sonst nur in der Taskleiste blinken.
   window.setAlwaysOnTop(true);
   window.focus();
@@ -75,11 +89,14 @@ function openWindow() {
   window.setMenuBarVisibility(false);
   const recolor = () => window?.setTitleBarOverlay(windowButtons());
   nativeTheme.on("updated", recolor);
-  window.once("ready-to-show", () => (maximized ? window.maximize() : window.show()));
+  maximizeLater = Boolean(maximized);
+  window.once("ready-to-show", () => background.isHidden() || window.isVisible() || reveal());
   window.on("close", () => {
-    const state = { ...window.getNormalBounds(), maximized: window.isMaximized() };
+    const state = { ...window.getNormalBounds(), maximized: maximizeLater || window.isMaximized() };
     writeFile(dataFile("window.json"), JSON.stringify(state)).catch(console.error);
   });
+  background.watch(window);
+  update.watch(window);
   window.on("closed", () => {
     nativeTheme.off("updated", recolor);
     window = null;
@@ -117,7 +134,7 @@ const writeKey = (key) => (key ? writeFile(dataFile("csfloat.key"), safeStorage.
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   if (app.isPackaged) app.setAsDefaultProtocolClient("skinledger");
-  app.on("second-instance", show);
+  app.on("second-instance", (event, argv) => wantsHidden(argv) || show());
   app.on("window-all-closed", () => app.quit());
   app.whenReady().then(() => {
     protocol.handle("app", serve);
@@ -130,6 +147,13 @@ else {
     ipcMain.on("send", (event, message) => link.send(message));
     ipcMain.handle("read-key", readKey);
     ipcMain.handle("write-key", (event, key) => writeKey(String(key)));
+    ipcMain.handle("extension-folder", () => EXTENSION);
+    ipcMain.on("show-extension", () => shell.showItemInFolder(EXTENSION));
+    const send = (channel, value) => window?.webContents.send(channel, value);
+    const marker = dataFile("update-hidden");
+    if (cameBackHidden(marker)) process.argv.push(HIDDEN);
+    background = startBackground({ show, send });
+    update = startUpdate({ send, isHidden: background.isHidden, marker });
     openWindow();
   });
 }

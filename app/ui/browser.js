@@ -2,6 +2,7 @@
  * Alles, was die Browser-Erweiterung für das Programm erledigt. Die Funktionen zum Laden heißen
  * wie die in lib/ledger.js und lib/prices.js und liefern dasselbe, sie laufen nur im Browser.
  */
+import { extensionTask } from "./extension-version.js";
 import { BRIDGE } from "./lib/bridge.js";
 import { SourceError } from "./lib/util.js";
 
@@ -95,8 +96,14 @@ export const syncInventory = (previous, names, options) =>
 export const syncRates = (ledger, known) => ask("syncRates", [ledger, known]);
 export const loadPrice = (name, options) => ask("loadPrice", [name], options);
 
-/** { outdated, blocked }, siehe lib/install.js. */
-export const installState = () => ask("install");
+const shipped = fetch("manifest.json").then((response) => response.json());
+/** Aufgabe für den Nutzer, siehe extension-version.js. Ohne `install` zählt nur das Protokoll. */
+export const taskFor = async (install) => extensionTask({ ...install, shipped: (await shipped).version, bridge: status.bridge - BRIDGE });
+/** { outdated, blocked, task }, siehe lib/install.js. */
+export async function installState() {
+  const install = await ask("install");
+  return { outdated: install.outdated, blocked: install.blocked, task: await taskFor(install) };
+}
 export const openExtensionPage = () => ask("openExtensionPage");
 /** Stand aus der Zeit, als SkinLedger noch ganz im Browser lief: { data, look }. */
 export const savedInBrowser = () => ask("saved");

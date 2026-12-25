@@ -14,6 +14,8 @@ canvas.ariaHidden = "true";
 let flakes = [];
 let frame = 0;
 let before = 0;
+/** Im versteckten Fenster soll nichts rechnen und spielen. `document.hidden` bleibt dort falsch. */
+let away = false;
 
 const newFlake = (y) => {
   // Große Flocken sind näher: Sie fallen schneller und sind deutlicher.
@@ -52,7 +54,7 @@ function draw(now) {
 }
 
 function updateSnow() {
-  const wanted = isChristmas() && !calm.matches;
+  const wanted = isChristmas() && !calm.matches && !away;
   if (wanted === canvas.isConnected) return;
   if (wanted) {
     document.body.append(canvas);
@@ -74,7 +76,7 @@ const wantsMusic = () => isChristmas() && read(MUSIC_KEY) !== "off";
 
 function updateMusic() {
   music.volume = Number(read(VOLUME_KEY) ?? 35) / 100;
-  if (!wantsMusic() || document.hidden) return music.pause();
+  if (!wantsMusic() || document.hidden || away) return music.pause();
   if (!music.src) music.src = "winter-music.mp3";
   if (!music.paused) return;
   music.play().catch((error) => {
@@ -105,6 +107,12 @@ function update() {
   updateSnow();
   updateMusic();
   $("christmas-volume").value = Math.round(music.volume * 100);
+}
+
+export function restChristmas(hidden) {
+  away = hidden;
+  updateSnow();
+  updateMusic();
 }
 
 export function initChristmas() {

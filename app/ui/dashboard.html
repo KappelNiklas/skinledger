@@ -23,21 +23,80 @@
     <button type="button" id="music" class="quiet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.5z"/><path class="waves" d="M15.5 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/><path class="mute" d="m16 9.500 5 5M21 9.500l-5 5"/></svg><span id="music-text"></span></button>
     <button type="button" id="sync">Aktualisieren</button>
     <button type="button" id="open-settings" class="quiet">Einstellungen</button>
+    <button type="button" id="update" class="quiet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.500"/><circle class="done" cx="12" cy="12" r="10.500" pathLength="100"/><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500"/><path class="tray" d="M4.500 19.500h15"/></svg></button>
     <p id="browser" role="status"><i></i><span id="browser-text"></span></p>
   </div>
 </div>
 
 <main>
+  <ul id="update-note" aria-live="polite" hidden></ul>
   <ul id="source-status" aria-live="polite" hidden></ul>
   <div id="price-progress" hidden>
     <p id="price-text" aria-live="polite"></p>
     <progress id="price-bar" aria-labelledby="price-text"></progress>
   </div>
 
-  <section id="empty" hidden>
-    <h2>Noch keine Daten</h2>
-    <p>SkinLedger liest deine Daten über die Browser-Erweiterung. Sie muss installiert und der Browser offen sein, was sie dort schon gespeichert hat, kommt dann von selbst hierher.</p>
-    <p>Fängst du neu an? Melde dich in diesem Browser bei <a href="https://steamcommunity.com/market" target="_blank" rel="noreferrer">steamcommunity.com</a> und <a href="https://store.steampowered.com" target="_blank" rel="noreferrer">store.steampowered.com</a> an und trage unter „Einstellungen“ deinen CSFloat-Key ein. Klicke dann auf „Aktualisieren“.</p>
+  <section id="setup" class="guide" hidden>
+    <h2>Zuerst brauchst du die Browser-Erweiterung</h2>
+    <p>Dieses Programm zeigt deine Daten an, gelesen werden sie im Browser. Nur dort bist du bei Steam angemeldet. Die Erweiterung dafür liegt dem Programm schon bei, du musst sie nur einmal in Brave, Chrome oder Edge laden.</p>
+    <ol class="steps">
+      <li>
+        <h3>Erweiterungsseite öffnen</h3>
+        <p>Kopiere die Adresse für deinen Browser und füge sie dort in die Adresszeile ein.</p>
+        <div class="row">
+          <button type="button" class="quiet" data-copy="brave://extensions">Für Brave kopieren</button>
+          <button type="button" class="quiet" data-copy="chrome://extensions">Für Chrome kopieren</button>
+          <button type="button" class="quiet" data-copy="edge://extensions">Für Edge kopieren</button>
+        </div>
+      </li>
+      <li>
+        <h3>Entwicklermodus einschalten</h3>
+        <p>Der Schalter ist auf dieser Seite oben rechts, in Edge am linken Rand.</p>
+      </li>
+      <li>
+        <h3>Erweiterung laden</h3>
+        <p>Klicke auf „Entpackte Erweiterung laden“, füge den Pfad unten bei „Ordner“ ein und bestätige.</p>
+        <code id="extension-folder"></code>
+        <div class="row">
+          <button type="button" id="copy-folder">Pfad kopieren</button>
+          <button type="button" id="show-folder" class="quiet">Ordner zeigen</button>
+        </div>
+      </li>
+      <li>
+        <h3>Kurz warten</h3>
+        <p>Lass den Browser offen. Nach höchstens 30 Sekunden geht es hier von selbst weiter.</p>
+      </li>
+    </ol>
+    <p class="hint">Du hattest SkinLedger schon im Browser? Lade die Erweiterung trotzdem wie beschrieben, die alte Version kennt dieses Programm nicht. Entferne die alte nicht vorher, dann kommen deine Daten mit. Öffnet ein Klick auf das SkinLedger-Symbol noch eine Webseite, ist die alte Erweiterung geladen. Lade dann die neue aus dem Ordner oben.</p>
+    <div class="restore">
+      <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Den CSFloat-Key trägst du danach neu ein.</p>
+      <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
+      <p class="status" role="status" data-backup-status hidden></p>
+    </div>
+  </section>
+
+  <section id="empty" class="guide" hidden>
+    <h2>Die Erweiterung ist verbunden</h2>
+    <p>Jetzt fehlen nur noch deine Daten.</p>
+    <ol class="steps">
+      <li>
+        <h3>Bei Steam anmelden</h3>
+        <p>Melde dich im Browser mit der Erweiterung bei <a href="https://steamcommunity.com/market" target="_blank" rel="noreferrer">steamcommunity.com</a> und <a href="https://store.steampowered.com" target="_blank" rel="noreferrer">store.steampowered.com</a> an.</p>
+      </li>
+      <li>
+        <h3>CSFloat-Key eintragen</h3>
+        <p>Trage ihn unter „Einstellungen“ ein. Ohne Key fehlen nur deine Käufe und Verkäufe bei CSFloat.</p>
+      </li>
+      <li>
+        <h3>Daten laden</h3>
+        <p>Klicke auf „Aktualisieren“. Das erste Mal dauert ein paar Minuten.</p>
+      </li>
+    </ol>
+    <div class="restore">
+      <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Den CSFloat-Key trägst du danach neu ein.</p>
+      <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
+      <p class="status" role="status" data-backup-status hidden></p>
+    </div>
   </section>
 
   <div class="view" id="view-ausgaben" hidden>
@@ -225,6 +284,7 @@
 </main>
 
 <div id="tooltip" hidden></div>
+<input type="file" id="backup-file" accept=".json,application/json" aria-label="Sicherung auswählen" hidden>
 
 <dialog id="skin" aria-labelledby="skin-name">
   <button type="button" id="skin-close" class="quiet" aria-label="Schließen">✕</button>
@@ -252,6 +312,33 @@
   <div class="chart" id="skin-chart"></div>
   <ul class="legend" id="skin-legend"></ul>
   <p class="sub" id="skin-note"></p>
+  <section id="skin-alerts" aria-labelledby="alert-title">
+    <div class="section-head">
+      <h3 id="alert-title">Preisalarm</h3>
+      <p id="alert-offer"></p>
+    </div>
+    <div class="alert-forms">
+      <form data-side="below" novalidate>
+        <label for="alert-below">Melden, wenn unter</label>
+        <div class="row">
+          <span class="euro"><input id="alert-below" inputmode="decimal" autocomplete="off" aria-describedby="alert-below-note"></span>
+          <button>Setzen</button>
+          <button type="button" class="quiet" hidden>Entfernen</button>
+        </div>
+        <p class="hint" id="alert-below-note" role="status"></p>
+      </form>
+      <form data-side="above" novalidate>
+        <label for="alert-above">Melden, wenn über</label>
+        <div class="row">
+          <span class="euro"><input id="alert-above" inputmode="decimal" autocomplete="off" aria-describedby="alert-above-note"></span>
+          <button>Setzen</button>
+          <button type="button" class="quiet" hidden>Entfernen</button>
+        </div>
+        <p class="hint" id="alert-above-note" role="status"></p>
+      </form>
+    </div>
+    <p class="hint" id="alert-hint"></p>
+  </section>
   <details id="skin-trades-box" open><summary>Was damit passiert ist</summary><div class="scroll"><table id="skin-trades"></table></div></details>
   <details><summary>Verlauf als Tabelle anzeigen</summary><div class="scroll numbers" id="skin-table"></div></details>
   <p><a id="skin-link" target="_blank" rel="noreferrer">Bei CSFloat ansehen</a></p>
@@ -274,6 +361,14 @@
       <fieldset id="accent"><legend>Farbe</legend></fieldset>
       <p class="hint">Gilt sofort, ohne Speichern. Fuchsia ist der Standard. Zu helle oder dunkle eigene Farben werden lesbar gemacht.</p>
     </section>
+    <section id="alerts">
+      <h3>Preisalarme</h3>
+      <p class="hint" id="alert-checked" role="status"></p>
+      <ul id="alert-list"></ul>
+      <button type="button" id="alert-check" class="quiet">Jetzt prüfen</button>
+      <label class="choice">Im Hintergrund weiterlaufen <input type="checkbox" role="switch" id="background"></label>
+      <p class="hint">Solange es einen Alarm gibt, startet SkinLedger mit Windows und bleibt nach dem Schließen neben der Uhr. Geprüft wird jede Stunde, auch ohne Browser. Ausgeschaltet prüft es nur, solange das Fenster offen ist.</p>
+    </section>
     <section>
       <label class="switch">Weihnachten <input type="checkbox" role="switch" id="christmas"></label>
       <p class="hint">Schnee, Musik und Rot-Grün. Deine Farbe oben kommt zurück, wenn du es ausschaltest.</p>
@@ -282,11 +377,27 @@
     </section>
     <section>
       <h3>Daten</h3>
+      <label class="choice">Automatisch aktualisieren
+        <select id="auto-sync">
+          <option value="0">Aus</option>
+          <option value="1">Nach 1 Tag</option>
+          <option value="3">Nach 3 Tagen</option>
+          <option value="7">Nach 7 Tagen</option>
+          <option value="30">Nach 30 Tagen</option>
+        </select>
+      </label>
+      <p class="hint">Gilt sofort, ohne Speichern. Sind deine Daten älter, lädt SkinLedger sie von selbst neu, solange der Browser offen ist.</p>
       <p class="hint">„Aktualisieren“ lädt nur, was neu dazugekommen ist. Fehlt etwas, lade die Käufe und Verkäufe noch einmal ganz. Was jede Quelle liefert, zeigt der Datentest. Du findest ihn im Browser hinter dem SkinLedger-Symbol.</p>
       <div class="row">
         <button type="button" id="reload-all" class="quiet">Käufe und Verkäufe neu laden</button>
         <button type="button" id="wipe" class="quiet danger">Gespeicherte Daten und Key löschen</button>
       </div>
+      <p class="hint">Eine Sicherung ist eine Datei mit allen Daten und deiner Farbe, zum Beispiel für einen neuen PC. Der CSFloat-Key ist nicht dabei, den trägst du dort neu ein.</p>
+      <div class="row">
+        <button type="button" id="backup-save" class="quiet">Sicherung speichern</button>
+        <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
+      </div>
+      <p class="status" role="status" data-backup-status hidden></p>
     </section>
   </form>
 </dialog>

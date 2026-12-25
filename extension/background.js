@@ -1,5 +1,5 @@
 import { ADDRESS } from "./lib/bridge.js";
-import { blockedSites, needsReload, openExtensionPage } from "./lib/install.js";
+import { blockedSites, folderVersion, needsReload, openExtensionPage } from "./lib/install.js";
 
 const LOOK = "look-for-app";
 
@@ -28,7 +28,7 @@ async function connect() {
 /** Was reader.html und popup.html selbst nicht dürfen. */
 const TASKS = {
   connect,
-  install: async () => ({ outdated: await needsReload(), blocked: await blockedSites() }),
+  install: async () => ({ outdated: await needsReload(), blocked: await blockedSites(), version: chrome.runtime.getManifest().version, folder: await folderVersion() }),
   openExtensionPage: async () => void (await openExtensionPage()),
   saved: () => chrome.storage.local.get(null),
   clear: async () => void (await chrome.storage.local.clear()),

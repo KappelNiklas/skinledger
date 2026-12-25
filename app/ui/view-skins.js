@@ -7,6 +7,7 @@ import { ORIGIN_NAMES, fateBadge, fateText, originText } from "./lib/fate.js";
 import { PRICE, VALUE, barPart, bar, resultRow, resultText, showResult } from "./lib/result.js";
 import { searcher } from "./lib/search.js";
 import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, shareText, showTooltip, splitName, tableParts, textRow, tile } from "./lib/ui.js";
+import { alertMark, showAlerts } from "./view-alerts.js";
 import { initFound, renderFound } from "./view-found.js";
 import { initPast, pastDay, pastSeries, renderPast, showDay, waitingForPast } from "./view-past.js";
 
@@ -216,7 +217,7 @@ function skinCard({ lot, price, gain }) {
     : !gain && originText(lot.got) ? el("span", { className: "gain flat", textContent: "Nicht gekauft" }) : gainText(gain);
   const button = el("button", { type: "button", className: "card" },
     itemImage(skin.icon, 256, skin.color),
-    badge(lot),
+    badge(lot), ...alertMark(skin.name),
     el("span", { className: "card-name" }, el("span", { className: "kind", textContent: kind }), el("strong", { textContent: title }), el("span", { className: "kind", textContent: detail || "\u00a0" })),
     sparkline(values),
     el("span", { className: "pairs" }, ...pairs(lot, price).map(([label, value]) => el("span", {}, el("small", { textContent: label }), " ", el("b", { textContent: value })))),
@@ -376,6 +377,7 @@ function renderDetail() {
   $("range-buy").hidden = firstDay(lot) === null;
   if (view.detailRange === "buy" && firstDay(lot) === null) view.detailRange = "365";
   setDetailRange(view.detailRange);
+  showAlerts(skin.name);
   const rows = journal(skin);
   $("skin-trades-box").hidden = !rows.length;
   $("skin-trades").replaceChildren(...tableParts(["Datum", "Was", "Einzelheiten", "Betrag"], rows.map((r) =>
@@ -414,7 +416,7 @@ export function refreshDetail() {
 }
 
 /** Auch Artikel, die in keiner Liste stehen, haben einen Preisverlauf. */
-function openByName(name) {
+export function openByName(name) {
   const known = state.skins.find((s) => s.name === name);
   if (known) return openLot(known.lots[0], "buy");
   const look = state.past?.looks.get(name);

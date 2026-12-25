@@ -14,6 +14,9 @@ export async function needsReload() {
 
 export const manifestOnDisk = async () => (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json();
 
+/** undefined, wenn der Ordner nicht mehr da ist. */
+export const folderVersion = () => manifestOnDisk().then(({ version }) => version, () => undefined);
+
 export const openExtensionPage = () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
 
 const NEEDED = ["https://steamcommunity.com/*", "https://store.steampowered.com/*", "https://login.steampowered.com/*", "https://csfloat.com/*", "https://data-api.ecb.europa.eu/*"];
