@@ -269,7 +269,7 @@ async function sync() {
 $("sync").addEventListener("click", sync);
 addEventListener("hashchange", () => {
   render();
-  scrollTo(0, 0);
+  document.body.scrollTop = 0;
 });
 let width = innerWidth;
 addEventListener("resize", () => {

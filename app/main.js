@@ -60,22 +60,30 @@ function show() {
   window.setAlwaysOnTop(false);
 }
 
+/** Statt der grauen Titelleiste von Windows nur deren drei Knöpfe, durchsichtig über der Oberfläche. */
+const windowButtons = () => ({ color: "#00000000", symbolColor: nativeTheme.shouldUseDarkColors ? "#f5f1f9" : "#1a1320", height: 32 });
+
 function openWindow() {
   const { bounds, maximized } = savedBounds();
   window = new BrowserWindow({
-    ...bounds, minWidth: 400, minHeight: 500, show: false, title: "SkinLedger",
+    ...bounds, minWidth: 400, minHeight: 500, show: false, title: "SkinLedger", titleBarStyle: "hidden", titleBarOverlay: windowButtons(),
     icon: path.join(ROOT, "extension", "icon128.png"),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f0c14" : "#f4f1f7",
     // Preise laden auch weiter, während das Fenster minimiert ist.
     webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), backgroundThrottling: false },
   });
   window.setMenuBarVisibility(false);
+  const recolor = () => window?.setTitleBarOverlay(windowButtons());
+  nativeTheme.on("updated", recolor);
   window.once("ready-to-show", () => (maximized ? window.maximize() : window.show()));
   window.on("close", () => {
     const state = { ...window.getNormalBounds(), maximized: window.isMaximized() };
     writeFile(dataFile("window.json"), JSON.stringify(state)).catch(console.error);
   });
-  window.on("closed", () => (window = null));
+  window.on("closed", () => {
+    nativeTheme.off("updated", recolor);
+    window = null;
+  });
   // Links öffnen im Browser, das Fenster selbst bleibt immer bei SkinLedger.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
