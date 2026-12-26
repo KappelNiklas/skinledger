@@ -108,6 +108,7 @@ export function connect({ token, repo, hosts = GITHUB, signal }) {
     createDraft: (version) => call("POST", "/releases", { tag_name: `v${version}`, name: `SkinLedger ${version}`, draft: true }, { finish: true }),
     publish: (id) => call("PATCH", `/releases/${id}`, { draft: false, prerelease: false, make_latest: "true" }, { finish: true }),
     remove: (id) => call("DELETE", `/releases/${id}`, null, { finish: true }),
+    removeAsset: (id) => call("DELETE", `/releases/assets/${id}`),
     upload,
     checksum,
   };

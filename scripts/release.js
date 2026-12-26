@@ -141,6 +141,24 @@ async function build(version) {
   return [{ name: SETUP, content: setup }, { name: INFO, content: info }];
 }
 
+/** GitHub bricht große Dateien manchmal ab oder findet einen frischen Entwurf noch nicht. */
+async function upload(github, draft, { name, content }) {
+  for (let attempt = 1; ; attempt++) {
+    signal.throwIfAborted();
+    try {
+      return await github.upload(draft, name, content, progressOf(name, content.length));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (attempt === 3 || error.status === 401 || error.status === 403) throw error;
+      console.log(`
+${error.message} Neuer Versuch …`);
+      await new Promise((done) => setTimeout(done, 5000));
+      // Ein halber Upload belegt den Namen.
+      for (const asset of (await github.release(draft.id)).assets) if (asset.name === name) await github.removeAsset(asset.id);
+    }
+  }
+}
+
 /** Im Terminal eine Zeile, die sich ändert, sonst alle 10 %. */
 function progressOf(label, size) {
   if (size < 1e6) return () => {};
@@ -178,10 +196,7 @@ async function publish(github, repo, version, files) {
   });
   try {
     if (draft.draft !== true) stop("GitHub hat keinen Entwurf angelegt.");
-    for (const { name, content } of files) {
-      signal.throwIfAborted();
-      await github.upload(draft, name, content, progressOf(name, content.length));
-    }
+    for (const part of files) await upload(github, draft, part);
     const { assets } = await github.release(draft.id);
     const complete = files.every(({ name, content }) => assets.some((asset) => asset.name === name && asset.size === content.length && asset.state === "uploaded"));
     if (!complete || assets.length !== files.length) stop("Die Dateien sind nicht vollständig angekommen.");
