@@ -1,5 +1,5 @@
 import { isCheap, priceAt, today } from "./lib/prices.js";
-import { stockOn } from "./lib/stock.js";
+import { eachStock } from "./lib/stock.js";
 import { gainText, itemCard } from "./lib/cards.js";
 import { PRICE, resultRow } from "./lib/result.js";
 import { $, el, eur, formatDay, num } from "./lib/ui.js";
@@ -18,22 +18,19 @@ export const dayText = (day) => formatDay(new Date(`${isoDay(day)}T12:00`));
 const clampDay = (day) => Math.min(today(), Math.max(state.past.first, day));
 export const pastDay = () => (state.past ? clampDay(view.day ?? today() - DEFAULT_DAYS_AGO) : null);
 
-/** Bestände an diesen Tagen. Für heute gilt das zuletzt geladene Inventar. */
-function stocks(days) {
-  const past = stockOn(days, state.past.counts, state.past.events);
-  if (past.at(-1).day === today() && state.items) past.at(-1).stock = new Map(state.items.map((i) => [i.name, i.count]));
-  return past;
-}
+/** Wie eachStock. Für heute gilt das zuletzt geladene Inventar. */
+const stocks = (days, use) => eachStock(days, state.past.counts, state.past.events, (stock, day) =>
+  use(day === today() && state.items ? new Map(state.items.map((i) => [i.name, i.count])) : stock, day));
 
 /** Wert, den das Inventar an jedem dieser Tage wirklich hatte. */
-export const pastSeries = (days) => stocks(days).map(({ day, stock }) => {
+export const pastSeries = (days) => stocks(days, (stock, day) => {
   let value = 0;
   for (const [name, count] of stock) value += count * (priceAt(state.prices[name], day) ?? 0);
   return { day, value };
 });
 
 /** Der Verlauf fehlt noch, bei billigen Artikeln wird er gar nicht erst geladen. */
-const isWaiting = (name) => !state.rawPrices[name] && !isCheap(state.inventory?.floatPrices?.[name]);
+const isWaiting = (name) => !state.hasHistory(name) && !isCheap(state.inventory?.floatPrices?.[name]);
 export const waitingForPast = () => [...state.past.looks.keys()].filter(isWaiting).length;
 
 export function pastCard({ name, count, then, now }) {
@@ -51,7 +48,8 @@ export function pastCard({ name, count, then, now }) {
 
 /** Was am Ende dieses Tages im Inventar lag, Teuerstes zuerst. Ohne Preis sind `then` und `now` null. */
 export function pastItems(day) {
-  return [...stocks([day])[0].stock].map(([name, count]) => {
+  const [stock] = stocks([day], (one) => [...one]);
+  return stock.map(([name, count]) => {
     const waiting = isWaiting(name);
     const at = (when) => (waiting ? null : priceAt(state.prices[name], when));
     return { name, count, then: at(day), now: at(today()) };
@@ -96,7 +94,7 @@ export function renderPast() {
   const none = items.length - priced.length - waiting;
   if (waiting) notes.push(`Für ${num(waiting)} Artikel wird der Preisverlauf noch geladen. Sie fehlen so lange im Wert.`);
   if (none) notes.push(`Ohne Preis auf CSFloat und deshalb nicht im Wert enthalten: ${num(none)} Artikel.`);
-  if (items.some((i) => !state.rawPrices[i.name] && isCheap(state.inventory?.floatPrices?.[i.name]))) notes.push("Bei Artikeln für wenige Cent gilt auch für damals der heutige Preis.");
+  if (items.some((i) => !state.hasHistory(i.name) && isCheap(state.inventory?.floatPrices?.[i.name]))) notes.push("Bei Artikeln für wenige Cent gilt auch für damals der heutige Preis.");
   if (state.past.unclear) notes.push(`Bei ${num(state.past.unclear)} Stücken zeigt Steam nur, dass sie dazukamen, nicht wann sie gingen, etwa in eine Lagereinheit. Sie fehlen hier.`);
   if (!state.past.complete) notes.push("Ältere Teile des Verlaufs fehlen noch. Klicke auf „Aktualisieren“, um weiterzuladen.");
   $("past-notes").replaceChildren(...notes.map((textContent) => el("li", { textContent })));

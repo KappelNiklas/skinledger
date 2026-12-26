@@ -5,5 +5,7 @@
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "de.skinledger.app"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "de.skinledger.app"
     DeleteRegKey HKCU "Software\Classes\skinledger"
+    ; Hier liegen die geladenen Installer, jeder über 100 MB.
+    RMDir /r "$LOCALAPPDATA\skinledger-updater"
   ${endIf}
 !macroend

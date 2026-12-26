@@ -7,7 +7,7 @@ export function net(items) {
   return [...sums].filter(([, change]) => change).map(([name, change]) => ({ name, change }));
 }
 
-const WITH_PARTNER = /^You traded with/i;
+export const WITH_PARTNER = /^You traded with/i;
 const WITHOUT_PARTNER = /^Traded\b/i;
 
 /**
@@ -75,10 +75,13 @@ export function endOfDay(day) {
   return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1).getTime();
 }
 
-/** Bestand am Ende jedes dieser Tage (aufsteigend): [{ day, stock: Map(Name -> Anzahl) }]. */
-export function stockOn(days, counts, events) {
+/**
+ * Ruft `use(Bestand, Tag)` für das Ende jedes dieser Tage (aufsteigend) auf und liefert die Ergebnisse.
+ * Der Bestand (Map: Name -> Anzahl) gilt nur während des Aufrufs, ihn jedes Mal zu kopieren wäre teuer.
+ */
+export function eachStock(days, counts, events, use) {
   const back = rewinder(counts, events);
-  return days.toReversed().map((day) => ({ day, stock: new Map(back.to(endOfDay(day))) })).reverse();
+  return days.toReversed().map((day) => use(back.to(endOfDay(day)), day)).reverse();
 }
 
 /**

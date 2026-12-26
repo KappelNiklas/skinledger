@@ -56,9 +56,9 @@ export function checkAlerts(list, prices) {
 
 /** Jüngster Kurs aus mehreren { Tag: US-Dollar je Euro }: { day, value } oder null. */
 export function latestRate(...sources) {
-  const all = Object.assign({}, ...sources);
-  const day = Object.keys(all).sort().at(-1);
-  return day ? { day, value: all[day] } : null;
+  let best = null;
+  for (const source of sources) for (const day in source) if (!best || day >= best.day) best = { day, value: source[day] };
+  return best;
 }
 
 /** Eine Meldung für alles, was gleichzeitig erreicht wurde. `open` ist der Artikel, bei mehreren leer. */

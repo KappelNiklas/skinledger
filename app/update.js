@@ -27,6 +27,8 @@ async function createUpdater() {
   const { default: { autoUpdater } } = await import("electron-updater");
   return Object.assign(autoUpdater, {
     logger: null, autoDownload: false, autoInstallOnAppQuit: true, allowPrerelease: false, allowDowngrade: false, disableWebInstaller: true,
+    // Der Installer ist am Stück gepackt, siehe package.json. Nur die Änderungen zu laden geht damit nicht.
+    disableDifferentialDownload: true,
     // Sonst ginge eine Kennung mit, an der GitHub diesen Rechner wiedererkennen könnte.
     requestHeaders: { "x-user-staging-id": "0" },
   });

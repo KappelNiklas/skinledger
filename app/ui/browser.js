@@ -2,7 +2,7 @@
  * Alles, was die Browser-Erweiterung für das Programm erledigt. Die Funktionen zum Laden heißen
  * wie die in lib/ledger.js und lib/prices.js und liefern dasselbe, sie laufen nur im Browser.
  */
-import { extensionTask } from "./extension-version.js";
+import { compareVersions, extensionTask } from "./extension-version.js";
 import { BRIDGE } from "./lib/bridge.js";
 import { SourceError } from "./lib/util.js";
 
@@ -99,10 +99,12 @@ export const loadPrice = (name, options) => ask("loadPrice", [name], options);
 const shipped = fetch("manifest.json").then((response) => response.json());
 /** Aufgabe für den Nutzer, siehe extension-version.js. Ohne `install` zählt nur das Protokoll. */
 export const taskFor = async (install) => extensionTask({ ...install, shipped: (await shipped).version, bridge: status.bridge - BRIDGE });
-/** { outdated, blocked, task }, siehe lib/install.js. */
+/** Ab dieser Version liest die Erweiterung Doppler je Phase. */
+const PHASES_SINCE = "1.3.0";
+/** { outdated, blocked, task, phases }, siehe lib/install.js. `phases` richtet sich nach dem Ordner, denn von dort kommt reader.js immer frisch. */
 export async function installState() {
   const install = await ask("install");
-  return { outdated: install.outdated, blocked: install.blocked, task: await taskFor(install) };
+  return { outdated: install.outdated, blocked: install.blocked, task: await taskFor(install), phases: compareVersions(install.folder, PHASES_SINCE) >= 0 };
 }
 export const openExtensionPage = () => ask("openExtensionPage");
 /** Stand aus der Zeit, als SkinLedger noch ganz im Browser lief: { data, look }. */

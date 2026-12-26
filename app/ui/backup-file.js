@@ -1,4 +1,6 @@
 /** Inhalt einer Sicherungsdatei: packen und vor dem Laden vollständig prüfen. Ohne Speicher und Oberfläche. */
+import { isoToday } from "./manual.js";
+
 const APP = "SkinLedger";
 const TYPE = "backup";
 /** Höher zählen, wenn sich der Aufbau der Datei selbst ändert. */
@@ -14,12 +16,9 @@ const withoutLeftOut = (data) => Object.fromEntries(Object.entries(data).filter(
 export const packBackup = (saved, look, schema, now = new Date()) =>
   JSON.stringify({ app: APP, type: TYPE, format: FORMAT, schema, savedAt: now.toISOString(), look, data: withoutLeftOut(saved) });
 
-export function backupName(now = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `skinledger-sicherung-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
-}
+export const backupName = (now = new Date()) => `skinledger-sicherung-${isoToday(now)}.json`;
 
-export const countEntries = (data) => Object.values(data.ledger ?? {}).reduce((sum, source) => sum + (source.entries?.length ?? 0), 0);
+export const countEntries = (data) => Object.values(data.ledger ?? {}).reduce((sum, source) => sum + (source.entries?.length ?? 0), data.manual?.length ?? 0);
 
 /** Gibt es etwas, das beim Laden verloren ginge? Einstellungen allein zählen nicht. */
 export const hasData = (data) => Boolean(countEntries(data) || data.inventory?.items?.length || data.history?.events?.length);
@@ -39,18 +38,30 @@ const isTime = (value) => isNumber(value) && value >= 0 && value < 4.1e12;
 const isDay = (value) => Number.isInteger(value) && value >= 0 && value < 47500;
 const isCount = (value) => Number.isInteger(value) && Math.abs(value) < 1e6;
 
-const isEntry = shape({ name: isText, kind: isText, time: optional(isTime), cents: optional(isNumber), currency: optional(isText), feeCents: optional(isNumber) });
+const isEntry = shape({ name: isText, kind: isText, time: optional(isTime), cents: optional(isNumber), currency: optional(isText), feeCents: optional(isNumber),
+  paint: optional(isNumber), float: optional(isNumber), icon: optional(isText) });
 const isCash = shape({ time: optional(isTime), cents: isNumber });
 const isSource = shape({
   entries: listOf(isEntry), cash: optional(listOf(isCash)), icons: optional(isObject), colors: optional(isObject), error: optional(isText),
   trades: optional(shape({ buyer: listOf(isEntry), seller: listOf(isEntry) })), proceeds: optional(isObject), unknownTypes: optional(listOf(isText)),
   marks: optional(isObject),
 });
-const isItems = listOf(shape({ name: isText, count: isCount }));
+/** Eigene Einträge, siehe manual.js. */
+const isManual = shape({
+  id: isText, name: isText, place: isText, kind: (kind) => kind === "purchase" || kind === "sale", currency: (currency) => currency === "EUR" || currency === "USD",
+  count: (count) => Number.isInteger(count) && count >= 1 && count <= 10000, cents: (cents) => isNumber(cents) && cents > 0,
+  day: (day) => isText(day) && /^20\d\d-\d\d-\d\d$/.test(day) && isTime(Date.parse(day)),
+});
+const isPiece = shape({ float: optional(isNumber), pattern: optional(isNumber), attached: optional(listOf(isText)) });
+const isItems = listOf(shape({ name: isText, count: isCount, paint: optional(isNumber), pieces: optional(listOf(isPiece)) }));
 const isPrice = (value) => shape({ at: isTime, d: listOf(isDay), c: listOf(isNumber) })(value) && value.d.length === value.c.length;
+
+const isJump = shape({ at: isTime, from: isNumber, to: isNumber });
+const isJumpItem = shape({ days: listOf((day) => Array.isArray(day) && day.length === 4 && isDay(day[0]) && day.every(isNumber)), up: optional(isJump), down: optional(isJump) });
 
 const KNOWN = {
   ledger: mapOf(isSource),
+  manual: optional(listOf(isManual)),
   rates: mapOf((rate) => isNumber(rate) && rate > 0),
   inventory: optional(shape({ items: optional(isItems), floatPrices: optional(mapOf(optional(isNumber))), error: optional(isText) })),
   history: optional(shape({
@@ -62,7 +73,8 @@ const KNOWN = {
   entriesView: optional(isText),
   autoSync: optional(isNumber),
   triedAt: optional(isNumber),
-  alerts: optional(shape({ list: optional(Array.isArray), checkedAt: optional(isTime), offers: optional(mapOf(optional(isNumber))), rates: optional(mapOf(isNumber)) })),
+  alerts: optional(shape({ list: optional(Array.isArray), checkedAt: optional(isTime), offers: optional(mapOf(optional(isNumber))), rates: optional(mapOf(isNumber)),
+    jumps: optional(shape({ share: isNumber, at: optional(isTime), items: mapOf(isJumpItem) })) })),
 };
 const isVolume = (value) => value === undefined || (/^\d{1,3}$/.test(value) && Number(value) <= 100);
 const isLook = (look) => mapOf(isText)(look) && isVolume(look["christmas-volume"]);

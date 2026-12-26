@@ -1,24 +1,30 @@
-import { SOURCES, analyze, monthlyFlow, toCsv } from "./lib/ledger.js";
+import { ALL_SOURCES, MANUAL, analyze, monthlyFlow, toCsv } from "./lib/ledger.js";
+import { cardName } from "./lib/cards.js";
 import { drawChart, drawFlow } from "./lib/chart.js";
 import { SALE_FEE } from "./lib/csfloat.js";
 import { bar, barPart } from "./lib/result.js";
 import { lookFinder, shopItem, symbolOf } from "./lib/item-look.js";
 import { searcher } from "./lib/search.js";
-import { $, el, eur, eurAxis, formatDay, itemImage, money, num, radioGroup, shareText, showTooltip, signed, splitName, swatch, tableParts, textRow } from "./lib/ui.js";
+import { $, el, eur, eurAxis, formatDay, itemImage, money, num, radioGroup, shareText, showTooltip, signed, swatch, tableParts, textRow } from "./lib/ui.js";
+import { entryLink, editEntry, placeOf } from "./view-entry.js";
 
-const NAMES = Object.fromEntries(SOURCES.map((s) => [s.id, s.name]));
 const KIND = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung" };
 /** Die Richtung zeigt ein Pfeil, denn Rot und Grün stehen in der App für Verlust und Gewinn. */
 const KIND_ARROW = { purchase: "↓", sale: "↑", refund: "↩" };
 const PAGE = 50;
-const sum = (o) => SOURCES.reduce((total, s) => total + o[s.id], 0);
+const sum = (o) => ALL_SOURCES.reduce((total, s) => total + o[s.id], 0);
 
 const view = { period: "all", shown: PAGE, listed: [] };
 let state;
 let setMode;
 let setEntriesView;
 let findLook;
+/** Skins, zu denen `findLook` gehört. Mit neuen Daten kommt immer auch eine neue Liste. */
+let looksFrom = null;
 
+const isManual = (e) => e.source === MANUAL.id;
+/** Eigene Einträge stehen nur da, wenn es welche gibt. */
+const shownSources = () => ALL_SOURCES.filter((s) => s !== MANUAL || state.manual.length);
 const current = () => analyze(state.entries, view.period, new Date(), state.cash);
 
 function renderPeriods() {
@@ -55,12 +61,14 @@ function renderFigures(a) {
   const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
   const moves = [count(a.deposits, "Einzahlung", "Einzahlungen"), ...(a.withdrawals ? [`abzüglich ${count(a.withdrawals, "Auszahlung", "Auszahlungen")}`] : [])].join(" ");
   const known = Boolean(state.ledger.csfloat?.cash);
+  const plus = (id) => (a.earned[id] > a.spent[id] ? `Deine Verkäufe brachten nach Gebühren ${eur(a.earned[id])}, mehr als die Käufe kosteten.` : "");
+  const sources = shownSources();
   const how = {
-    market: a.earned.market > a.spent.market ? `Deine Verkäufe brachten nach Gebühren ${eur(a.earned.market)}, mehr als die Käufe kosteten.` : "",
+    market: plus("market"), manual: plus("manual"),
     csfloat: known ? `${moves}, ohne Einzahlungsgebühren.` : "Einzahlungen noch nicht geladen, sie fehlen in der Summe.",
   };
-  const scale = Math.max(1, ...SOURCES.map((s) => a.spent[s.id]));
-  $("origin").replaceChildren(...SOURCES.map((s) => sourceRow(a, s, scale, s.id !== "csfloat" || known, how[s.id])));
+  const scale = Math.max(1, ...sources.map((s) => a.spent[s.id]));
+  $("origin").replaceChildren(...sources.map((s) => sourceRow(a, s, scale, s.id !== "csfloat" || known, how[s.id])));
   const tiles = [
     [`Alle Käufe zusammen (${num(a.purchases)})`, eur(a.totalSpent)],
   ];
@@ -73,7 +81,7 @@ function hover(bucket, x, y) {
   if (!bucket) return showTooltip(null);
   const lines = (values, label) => [
     { value: eur(sum(values)), label },
-    ...SOURCES.filter((s) => Math.round(values[s.id])).map((s) => ({ value: eur(values[s.id]), label: s.name, color: s.id })),
+    ...ALL_SOURCES.filter((s) => Math.round(values[s.id])).map((s) => ({ value: eur(values[s.id]), label: s.name, color: s.id })),
   ];
   showTooltip(bucket.title, [...lines(bucket.spent, "Käufe"), ...(state.mode === "both" ? lines(bucket.earned, "Verkäufe") : [])], x, y);
 }
@@ -81,15 +89,16 @@ function hover(bucket, x, y) {
 function renderChart(a) {
   const both = state.mode === "both";
   const unit = a.yearly ? "Jahr" : "Monat";
+  const sources = shownSources();
   $("chart-title").textContent = both ? `Käufe und Verkäufe pro ${unit}` : `Käufe pro ${unit}`;
-  $("chart-legend").replaceChildren(...SOURCES.map((s) => el("li", {}, swatch(s.id), s.name)));
+  $("chart-legend").replaceChildren(...sources.map((s) => el("li", {}, swatch(s.id), s.name)));
   drawChart($("chart"), {
-    buckets: a.buckets, sources: SOURCES, showEarned: both, yearly: a.yearly, format: eur, formatAxis: eurAxis, onHover: hover,
+    buckets: a.buckets, sources, showEarned: both, yearly: a.yearly, format: eur, formatAxis: eurAxis, onHover: hover,
     label: `${$("chart-title").textContent}.${both ? " Käufe zeigen nach oben, Verkäufe nach unten." : ""} Mit den Pfeiltasten durchgehen, alle Werte stehen auch in der Tabelle darunter.`,
   });
-  const head = [unit, ...SOURCES.map((s) => s.name), "Käufe gesamt", ...(both ? ["Verkäufe"] : [])];
+  const head = [unit, ...sources.map((s) => s.name), "Käufe gesamt", ...(both ? ["Verkäufe"] : [])];
   $("chart-table").replaceChildren(el("table", {}, ...tableParts(head, [...a.buckets].reverse().map((b) =>
-    textRow([b.title, ...SOURCES.map((s) => eur(b.spent[s.id])), eur(sum(b.spent)), ...(both ? [eur(sum(b.earned))] : [])])))));
+    textRow([b.title, ...sources.map((s) => eur(b.spent[s.id])), eur(sum(b.spent)), ...(both ? [eur(sum(b.earned))] : [])])))));
 }
 
 function hoverFlow(month, x, y) {
@@ -117,40 +126,45 @@ function collectLooks() {
   const { market, csfloat } = state.ledger;
   const named = (icons, colors) => Object.entries(icons ?? {}).map(([name, icon]) => ({ name, icon, color: colors?.[name] }));
   return lookFinder([
-    state.inventory?.items ?? [], state.skins, named(csfloat?.icons, csfloat?.colors), named(market?.icons, market?.colors),
-    Object.entries(state.history?.looks ?? {}).map(([name, look]) => ({ name, ...look })),
+    state.items ?? [], state.skins, named(csfloat?.icons, csfloat?.colors), named(market?.icons, market?.colors),
+    Object.entries(state.looks).map(([name, look]) => ({ name, ...look })),
   ]);
 }
 
-const itemOf = (e) => (e.source === "shop" ? shopItem(e.name) : { name: e.name, count: 1 });
+const itemOf = (e) => (e.source === "shop" ? shopItem(e.name) : { name: e.name, count: e.count ?? 1 });
 const amountText = (e) => (e.kind === "purchase" ? "" : "+") + eur(e.eur);
+/** Woher ein Eintrag stammt. Eingetragene Orte können lang sein. */
+const origin = (e) => [swatch(e.source), el("span", { className: "place", title: placeOf(e), textContent: placeOf(e) })];
 const originalAmount = (e) => (e.currency === "EUR" ? [] : [el("small", { textContent: money(e.cents, e.currency) })]);
 
 function entryImage(e, size) {
   const { name } = itemOf(e);
   const look = findLook(name);
-  return itemImage(look?.icon, size, look?.color, symbolOf(name));
+  // Nur Doppler haben ein eigenes Bild am Eintrag, denn unter einem Namen gibt es mehrere.
+  return itemImage(e.icon ?? look?.icon, size, look?.color, symbolOf(name));
 }
 
 function entryRow(e) {
   return el("tr", {},
     el("td", { textContent: formatDay(e.date) }),
-    el("td", { className: "wrap" }, el("span", { className: "entry" }, entryImage(e, 128), el("span", { textContent: e.name }))),
-    el("td", {}, swatch(e.source), NAMES[e.source]),
+    el("td", { className: "wrap" }, el("span", { className: "entry" }, entryImage(e, 128), isManual(e) ? entryLink(e, e.count > 1 ? `${num(e.count)}× ${e.name}` : e.name) : el("span", { textContent: e.name }))),
+    el("td", {}, ...origin(e)),
     el("td", {}, el("span", { textContent: KIND_ARROW[e.kind], ariaHidden: "true" }), ` ${KIND[e.kind]}`),
     el("td", { textContent: amountText(e) }, ...originalAmount(e)));
 }
 
 function entryCard(e) {
   const { name, count } = itemOf(e);
-  const { kind, title, detail } = splitName(name);
-  return el("li", {}, el("div", { className: "card" },
+  const card = isManual(e) ? el("button", { type: "button", className: "card", title: "Eintrag ändern" }) : el("div", { className: "card" });
+  if (isManual(e)) card.addEventListener("click", () => editEntry(e.id));
+  card.append(
     entryImage(e, 256),
     ...(count > 1 ? [el("span", { className: "badge", textContent: `${num(count)}×` })] : []),
     el("span", { className: `badge trade ${e.kind}` }, el("span", { textContent: KIND_ARROW[e.kind], ariaHidden: "true" }), ` ${KIND[e.kind]}`),
-    el("span", { className: "card-name" }, el("span", { className: "kind", textContent: kind }), el("strong", { textContent: title }), el("span", { className: "kind", textContent: detail || "\u00a0" })),
+    cardName(name),
     el("span", { className: "entry-amount" }, el("b", { textContent: amountText(e) }), ...originalAmount(e)),
-    el("span", { className: "entry-origin" }, el("span", { textContent: formatDay(e.date) }), el("span", {}, swatch(e.source), NAMES[e.source]))));
+    el("span", { className: "entry-origin" }, el("span", { textContent: formatDay(e.date) }), el("span", {}, ...origin(e))));
+  return el("li", {}, card);
 }
 
 /** Auf schmalen Bildschirmen ordnet CSS die Zellen neu an, ohne Rollen wäre es dann keine Tabelle mehr. */
@@ -165,7 +179,7 @@ function renderList(a) {
   const source = $("source").value;
   const visible = a.entries.filter((e) =>
     (state.mode === "both" || e.kind !== "sale") && (!source || e.source === source) &&
-    (!match || match(e.name)));
+    (!match || match(e.place ? `${e.name} ${e.place}` : e.name)));
   visible.sort($("sort").value === "amount" ? (x, y) => y.eur - x.eur : (x, y) => y.time - x.time);
   view.listed = visible;
   const spent = visible.reduce((s, e) => s + (e.kind === "purchase" ? e.eur : e.kind === "refund" ? -e.eur : 0), 0);
@@ -204,7 +218,8 @@ export function renderSpending() {
   renderPeriods();
   setMode(state.mode);
   setEntriesView(state.entriesView);
-  findLook = collectLooks();
+  if (looksFrom !== state.skins) findLook = collectLooks();
+  looksFrom = state.skins;
   const a = current();
   renderFigures(a);
   renderChart(a);
@@ -216,7 +231,7 @@ export function renderSpending() {
 export function initSpending(shared, saveChoice) {
   state = shared;
   $("source").replaceChildren(el("option", { value: "", textContent: "Alle Quellen" }),
-    ...SOURCES.map((s) => el("option", { value: s.id, textContent: s.name })));
+    ...ALL_SOURCES.map((s) => el("option", { value: s.id, textContent: s.name })));
   setMode = radioGroup("mode", (mode) => {
     state.mode = mode;
     view.shown = PAGE;

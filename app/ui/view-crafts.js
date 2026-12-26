@@ -1,5 +1,6 @@
 /** Bereich „Kisten“: was geöffnete Kisten und Trade-Ups gekostet und gebracht haben. */
 import { byBox, sumCrafts, valueCrafts } from "./lib/crafts.js";
+import { lacksPhase } from "./lib/phases.js";
 import { priceAt } from "./lib/prices.js";
 import { gainBar, resultRow, resultText } from "./lib/result.js";
 import { $, delta, el, eur, formatDay, num, radioGroup } from "./lib/ui.js";
@@ -25,7 +26,7 @@ let setKind;
 /** Preise ändern sich beim Laden laufend, deshalb wird bei jedem Zeichnen neu bewertet. */
 export const valuedCrafts = () => valueCrafts(state.crafts, (name, day) => priceAt(state.prices[name], day));
 
-export const lookOf = (name) => state.skins.find((skin) => skin.name === name) ?? state.history?.looks?.[name] ?? {};
+export const lookOf = (name) => state.skins.find((skin) => skin.name === name) ?? state.looks[name] ?? {};
 const yearOf = (craft) => new Date(craft.time).getFullYear();
 const listText = (items) => items.map(({ name, count }) => (count > 1 ? `${num(count)}× ${name}` : name)).join(", ");
 export const countText = (n, { one, many }) => `${num(n)} ${n === 1 ? one : many}`;
@@ -108,6 +109,8 @@ function renderNotes(crafts, sum) {
     const guessed = count((c) => c.guessed);
     if (guessed) notes.push(`${at(guessed)} hast du nicht alle Skins gekauft. Die übrigen zählen mit ihrem Preis an dem Tag.`);
   }
+  const dopplers = count((c) => c.diff !== null && [...c.results, ...c.used].some(({ name }) => lacksPhase(name)));
+  if (dopplers) notes.push(`${at(dopplers)} ist die Phase eines Dopplers nicht bekannt. Dort gilt der Preis für alle Phasen zusammen.`);
   if (sum.open) notes.push(`Nicht mitgezählt, weil ein Preis fehlt oder noch lädt: ${num(sum.open)}.`);
   notes.push("Hast du das Ergebnis verkauft, zählt dein Erlös, sonst der heutige Preis auf CSFloat.");
   if (state.history?.older) notes.push("Ältere Teile des Verlaufs fehlen noch. Klicke auf „Aktualisieren“, um weiterzuladen.");

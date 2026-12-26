@@ -1,7 +1,7 @@
 {
   "name": "skinledger",
   "productName": "SkinLedger",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "description": "Zeigt deine CS-Ausgaben bei Steam und CSFloat.",
   "author": "KappelNiklas",
   "private": true,
@@ -9,14 +9,18 @@
   "main": "app/main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win --publish never"
+    "test": "node scripts/test.js",
+    "build": "electron-builder --win --publish never",
+    "release": "node scripts/release.js"
   },
   "build": {
     "appId": "de.skinledger.app",
     "files": [
       "app/**",
       "extension/**",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!node_modules/js-yaml/dist"
     ],
     "extraResources": [
       {
@@ -34,7 +38,8 @@
     },
     "nsis": {
       "artifactName": "SkinLedger-Setup.${ext}",
-      "include": "assets/installer.nsh"
+      "include": "assets/installer.nsh",
+      "differentialPackage": false
     },
     "publish": {
       "provider": "github",

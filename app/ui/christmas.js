@@ -16,6 +16,7 @@ let frame = 0;
 let before = 0;
 /** Im versteckten Fenster soll nichts rechnen und spielen. `document.hidden` bleibt dort falsch. */
 let away = false;
+let minimized = false;
 
 const newFlake = (y) => {
   // Große Flocken sind näher: Sie fallen schneller und sind deutlicher.
@@ -54,7 +55,7 @@ function draw(now) {
 }
 
 function updateSnow() {
-  const wanted = isChristmas() && !calm.matches && !away;
+  const wanted = isChristmas() && !calm.matches && !away && !minimized;
   if (wanted === canvas.isConnected) return;
   if (wanted) {
     document.body.append(canvas);
@@ -132,5 +133,9 @@ export function initChristmas() {
   addEventListener("storage", update);
   document.addEventListener("visibilitychange", updateMusic);
   calm.addEventListener("change", update);
+  native.onMinimized((value) => {
+    minimized = value;
+    updateSnow();
+  });
   update();
 }

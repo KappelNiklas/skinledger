@@ -1,5 +1,6 @@
 import { originOf } from "./fate.js";
 import { shopItem } from "./item-look.js";
+import { marketName } from "./phases.js";
 import { today } from "./prices.js";
 import { realEvents } from "./stock.js";
 
@@ -67,10 +68,12 @@ export function traceCrafts(history, skins, entries) {
     const { about } = history.events[i];
     const gained = items.filter((item) => item.change > 0);
     const gone = items.filter((item) => item.change < 0);
+    // Kommen mehrere Doppler als Ergebnis in Frage, bleibt die Phase offen.
+    const shown = (name) => (history.unsure?.has(`${i}|${name}`) ? marketName(name) : name);
     const kind = gained.length && !/\brental\b/i.test(about) ? originOf(about, gained, gone) : null;
     if (kind !== "opened" && kind !== "tradeup") continue;
     const used = gone.map(({ name, change }) => ({
-      name, count: -change,
+      name: shown(name), count: -change,
       paid: Array.from({ length: -change }, () => {
         const eur = paid.take(time, name);
         return eur === null && kind === "opened" && isKey(name) ? keys(name, time) : { eur, guessed: false };
@@ -78,7 +81,7 @@ export function traceCrafts(history, skins, entries) {
     }));
     crafts.push({
       time, kind, used, box: kind === "opened" ? gone.find(({ name }) => !isKey(name))?.name ?? null : null,
-      results: gained.map(({ name, change }) => ({ name, count: change, sales: Array.from({ length: change }, () => sold.take(time, name)) })),
+      results: gained.map(({ name, change }) => ({ name: shown(name), count: change, sales: Array.from({ length: change }, () => sold.take(time, name)) })),
     });
   }
   return crafts.reverse();

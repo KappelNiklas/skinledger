@@ -1,22 +1,27 @@
+import { hasPhase, lacksPhase, marketName, paintOf, phaseNames } from "./lib/phases.js";
 import { dayToDate, priceAt, today } from "./lib/prices.js";
-import { changeOf, gainOf, inventorySeries, sampleDays, totals } from "./lib/portfolio.js";
-import { cardBar, gainText, searchText, showCards, showNothing, showText } from "./lib/cards.js";
+import { changeOf, gainToday, inventorySeries, isPriceUnsure, sampleDays, totals } from "./lib/portfolio.js";
+import { cardBar, cardName, gainText, searchText, showCards, showNothing, showText } from "./lib/cards.js";
 import { drawLine, sparkline } from "./lib/chart.js";
 import { SALE_FEE } from "./lib/csfloat.js";
 import { ORIGIN_NAMES, fateBadge, fateText, originText } from "./lib/fate.js";
 import { PRICE, VALUE, barPart, bar, resultRow, resultText, showResult } from "./lib/result.js";
+import { symbolOf } from "./lib/item-look.js";
 import { searcher } from "./lib/search.js";
 import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, shareText, showTooltip, splitName, tableParts, textRow, tile } from "./lib/ui.js";
 import { alertMark, showAlerts } from "./view-alerts.js";
+import { entryLink, newEntry, placeOf } from "./view-entry.js";
 import { initFound, renderFound } from "./view-found.js";
+import { showSale } from "./view-sale.js";
 import { initPast, pastDay, pastSeries, renderPast, showDay, waitingForPast } from "./view-past.js";
 
-const SOURCE = { market: "Steam-Markt", csfloat: "CSFloat" };
 const RANGE_TEXT = { 30: "in einem Monat", 91: "in 3 Monaten", 182: "in 6 Monaten", 365: "in einem Jahr", 1095: "in 3 Jahren", max: "seit Beginn" };
 const STATUS = { all: "Alle", owned: "Im Inventar", sold: "Verkauft", gone: "Nicht mehr da" };
 /** Auswahl „Herkunft“: welche Zugänge dazugehören, siehe ORIGIN_NAMES. */
 const ORIGINS = { opened: ["opened", "terminal"], drop: ["drop", "reward"], tradeup: ["tradeup"], trade: ["trade", "gift"] };
 const PAGE = 48;
+/** So viele einzelne Stücke zeigt das Fenster eines Skins. */
+const PIECES = 20;
 const MOVERS = 5;
 
 const view = { inventoryRange: "365", inventoryMode: "real", status: "all", shown: PAGE, lot: null, detailRange: "buy" };
@@ -30,7 +35,7 @@ let setDetailRange;
 const seriesOf = (skin) => state.prices[skin.name];
 const priceNow = (skin) => priceAt(seriesOf(skin), today());
 /** null heißt: Verlauf noch nicht geladen. Danach entscheidet, ob es einen Preis gibt. */
-const isLoading = (name) => !state.rawPrices[name];
+const isLoading = (name) => !state.hasHistory(name);
 
 /** Ein Wert pro Monat, der letzte des Monats, neueste zuerst. */
 function monthTable(host, points, label) {
@@ -102,7 +107,8 @@ function storedText() {
 }
 
 function renderInventoryResult(items, priced) {
-  const top = priced.map((i) => ({ ...i, price: priceAt(state.prices[i.name], today()) })).sort((a, b) => b.price - a.price)[0];
+  // Eine nur vermutete Phase soll hier nicht als wertvollster Artikel stehen.
+  const top = priced.filter((i) => !i.guessed).map((i) => ({ ...i, price: priceAt(state.prices[i.name], today()) })).sort((a, b) => b.price - a.price)[0];
   const count = items.reduce((n, i) => n + i.count, 0);
   const stored = items.some((i) => i.stored);
   $("inventory-result").replaceChildren(
@@ -115,7 +121,7 @@ function renderInventoryResult(items, priced) {
 }
 
 function renderMovers(range) {
-  const moves = state.skins.filter((s) => s.owned)
+  const moves = state.skins.filter((s) => s.owned && !isPriceUnsure(s, seriesOf(s)))
     .map((skin) => ({ skin, change: changeOf(seriesOf(skin), Number(range)) }))
     .filter((m) => m.change)
     .map((m) => ({ ...m, total: m.change.diff * m.skin.owned }))
@@ -186,6 +192,9 @@ export function renderInventory() {
   const notes = [];
   const none = items.filter((i) => !isLoading(i.name) && !state.prices[i.name]).length;
   if (none) notes.push(`Ohne Preis auf CSFloat und deshalb nicht im Wert enthalten: ${num(none)} von ${num(items.length)} Artikeln.`);
+  const dopplers = items.filter((i) => state.prices[i.name] && (lacksPhase(i.name) || state.prices[i.name].general)).length;
+  if (dopplers) notes.push(`Bei ${dopplers === 1 ? "einem Doppler" : `${num(dopplers)} Dopplern`} fehlt die Phase oder ihr Preis. ${dopplers === 1 ? "Er zählt" : "Sie zählen"} mit dem Preis für alle Phasen zusammen.`);
+  if (state.skins.some((s) => s.owned && seriesOf(s) && isPriceUnsure(s, seriesOf(s)))) notes.push("Doppler, deren Phase oder Preis nicht sicher ist, stehen nicht unter „Am stärksten gestiegen“ und „Am stärksten gefallen“.");
   if (state.inventory.protectedMissing) notes.push("Artikel, die nach einem Trade noch geschützt sind, hat Steam nicht geliefert. Sie fehlen hier.");
   $("inventory-notes").replaceChildren(...notes.map((textContent) => el("li", { textContent })));
 }
@@ -207,6 +216,7 @@ function statusText({ status, count, fates, places, skin }) {
 }
 
 const badge = (lot) => el("span", { className: `badge ${lot.status}`, textContent: statusText(lot) });
+const isHeld = (lot) => lot.status === "owned" || lot.status === "stored";
 const firstDay = (lot) => (lot.buys.length ? today(lot.buys[0].date.getTime()) : null);
 
 function pairs(lot, price) {
@@ -221,7 +231,6 @@ function pairs(lot, price) {
 
 function skinCard({ lot, price, gain }) {
   const { skin } = lot;
-  const { kind, title, detail } = splitName(skin.name);
   const series = seriesOf(skin);
   const from = Math.min(firstDay(lot) ?? today() - 365, today() - 30);
   const values = series?.d.length > 1 ? sampleDays(from, today(), 60).map((day) => priceAt(series, day)) : [];
@@ -229,12 +238,12 @@ function skinCard({ lot, price, gain }) {
     ? el("span", { className: "gain flat", textContent: fateText(lot.fates, skin.name) })
     : !gain && originText(lot.got) ? el("span", { className: "gain flat", textContent: "Nicht gekauft" }) : gainText(gain);
   const button = el("button", { type: "button", className: "card" },
-    itemImage(skin.icon, 256, skin.color),
+    itemImage(skin.icon, 256, skin.color, symbolOf(skin.name)),
     badge(lot), ...alertMark(skin.name),
-    el("span", { className: "card-name" }, el("span", { className: "kind", textContent: kind }), el("strong", { textContent: title }), el("span", { className: "kind", textContent: detail || "\u00a0" })),
+    cardName(skin.name),
     sparkline(values),
     el("span", { className: "pairs" }, ...pairs(lot, price).map(([label, value]) => el("span", {}, el("small", { textContent: label }), " ", el("b", { textContent: value })))),
-    cardBar(...(gain ? [lot.paid, lot.status === "sold" ? lot.soldFor : price] : [null, null])), footer);
+    cardBar(...(gain && !gain.unsure ? [lot.paid, lot.status === "sold" ? lot.soldFor : price] : [null, null])), footer);
   button.addEventListener("click", () => openLot(lot, "buy"));
   return el("li", {}, button);
 }
@@ -291,13 +300,14 @@ export function renderSkins() {
   const match = searcher($("skin-search").value);
   const found = state.skins.filter((s) => !match || match(searchText(s.name))).flatMap((s) => s.lots).filter((lot) => hasOrigin(lot, $("skin-origin").value));
   const rows = found.filter((lot) => hasStatus(lot, view.status))
-    .map((lot) => ({ lot, price: priceNow(lot.skin), gain: gainOf(lot, priceNow(lot.skin)) }));
+    .map((lot) => ({ lot, price: priceNow(lot.skin), gain: gainToday(lot, seriesOf(lot.skin)) }));
   const byName = (a, b) => a.lot.skin.name.localeCompare(b.lot.skin.name, "de");
+  // Posten ohne bekannten Gewinn stehen immer am Ende, davor die mit einem nur vermuteten.
+  const place = ({ gain }) => (!gain ? 2 : gain.unsure ? 1 : 0);
   const order = {
     price: (a, b) => (b.price ?? -1) - (a.price ?? -1),
-    // Posten ohne bekannten Gewinn stehen immer am Ende.
-    up: (a, b) => !a.gain - !b.gain || (b.gain?.diff ?? 0) - (a.gain?.diff ?? 0),
-    down: (a, b) => !a.gain - !b.gain || (a.gain?.diff ?? 0) - (b.gain?.diff ?? 0),
+    up: (a, b) => place(a) - place(b) || (b.gain?.diff ?? 0) - (a.gain?.diff ?? 0),
+    down: (a, b) => place(a) - place(b) || (a.gain?.diff ?? 0) - (b.gain?.diff ?? 0),
     recent: (a, b) => b.lot.last - a.lot.last,
     name: byName,
   }[$("skin-sort").value];
@@ -328,14 +338,14 @@ function renderDetailChart(lot, series, range) {
   // Die Linie beginnt etwas vor dem Kauf, verglichen wird mit dem Kauftag selbst.
   const before = range === "buy" ? priceAt(series, firstDay(lot)) : start;
   $("skin-delta").replaceChildren(delta(end - before, { chip: true }), ` ${resultText(end - before, before ? end / before - 1 : 0, PRICE)} ${text}`);
-  const markers = [...skin.buys, ...skin.sales].map((e) => ({ day: today(e.date.getTime()), kind: e.kind, value: e.eur, entry: e }));
+  const markers = dealsOf(skin).map((e) => ({ day: today(e.date.getTime()), kind: e.kind, value: e.eur, entry: e }));
   drawLine($("skin-chart"), {
     points, markers, formatAxis: eurAxis, height: 230,
     reference: range === "buy" ? lot.paid : undefined,
     label: `CSFloat-Preis von ${skin.name}, ${text}. Mit den Pfeiltasten durchgehen, Monatswerte stehen in der Tabelle darunter.`,
     onHover: (p, x, y, at) => (p
       ? showTooltip(formatDay(dayToDate(p.day)), [{ value: eur(p.value), label: "CSFloat-Preis" },
-        ...at.map(({ entry: e }) => ({ value: eur(e.eur), label: `${e.kind === "sale" ? "verkauft" : "gekauft"} (${SOURCE[e.source]})` }))], x, y)
+        ...at.map(({ entry: e }) => ({ value: eur(e.eur), label: `${e.count > 1 ? `pro Stück, ${num(e.count)}× ` : ""}${e.kind === "sale" ? "verkauft" : "gekauft"} (${placeOf(e)})` }))], x, y)
       : showTooltip(null)),
   });
   const visible = new Set(markers.filter((m) => m.day >= points[0].day).map((m) => m.kind));
@@ -345,10 +355,16 @@ function renderDetailChart(lot, series, range) {
   monthTable($("skin-table"), points, "CSFloat-Preis");
 }
 
+/** Käufe und Verkäufe eines Skins. Ein eigener Eintrag über mehrere Stück steht hier nur einmal, sein `eur` gilt pro Stück. */
+function dealsOf({ buys, sales }) {
+  const seen = new Set();
+  return [...buys, ...sales].filter((e) => !e.id || (!seen.has(e.id) && seen.add(e.id)));
+}
+
 /** Käufe, Verkäufe und was sonst mit einem Skin geschah, neueste zuerst. */
 function journal(skin) {
   const rows = [
-    ...[...skin.buys, ...skin.sales].map((e) => ({ time: e.time, what: e.kind === "sale" ? "Verkauf" : "Kauf", detail: SOURCE[e.source], amount: eur(e.eur) })),
+    ...dealsOf(skin).map((e) => ({ time: e.time, what: e.kind === "sale" ? "Verkauf" : "Kauf", detail: `${placeOf(e)}${e.float ? `, Float ${floatText(e.float)}` : ""}`, amount: eur(e.eur * (e.count ?? 1)), pieces: e.count, entry: e.id && e })),
     ...skin.got.map((p) => ({ time: p.time, what: `Zugang: ${ORIGIN_NAMES[p.kind]}`, detail: p.other ? `aus ${p.other}` : "", amount: "" })),
     ...skin.lost.map((p) => ({ time: p.time, what: fateText([{ kind: p.kind, count: 1, sure: p.sure }], skin.name), detail: p.other ? `ergab ${p.other}` : "", amount: "" })),
   ].sort((a, b) => b.time - a.time);
@@ -357,9 +373,47 @@ function journal(skin) {
   for (const row of rows) {
     const before = merged.at(-1);
     if (before && !row.amount && before.time === row.time && before.what === row.what && before.detail === row.detail) before.count++;
-    else merged.push({ ...row, count: 1 });
+    else merged.push({ ...row, count: row.pieces ?? 1 });
   }
   return merged;
+}
+
+const floatText = (float) => float.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+const own = (skin) => state.items?.find((item) => item.name === skin.name);
+
+/** Was beim Preis eines Dopplers zu wissen ist, sonst leer. */
+function phaseText(skin) {
+  const { name } = skin;
+  if (lacksPhase(name)) {
+    const gems = phaseNames(name).filter((phase) => !/ Phase \d /.test(phase)).map((phase) => phase.match(/Doppler (.+) \(/)[1]);
+    return [
+      `Die Phase ist nicht bekannt. Der Preis gilt für alle Phasen zusammen, meist für die günstigste. ${gems.length > 1 ? `${gems.slice(0, -1).join(", ")} und ${gems.at(-1)} sind` : `${gems[0]} ist`} viel mehr wert.`,
+      // Vor Version 1.3.0 hat SkinLedger die Phase nicht gelesen.
+      ...(own(skin) && !own(skin).pieces ? ["Ein Klick auf „Aktualisieren“ liest sie aus deinem Inventar."] : []),
+    ].join(" ");
+  }
+  if (!hasPhase(name)) return "";
+  return [
+    ...(seriesOf(skin)?.general ? ["Für diese Phase ist gerade kein Preis bekannt. Gezeigt wird der für alle Phasen zusammen, meist der der günstigsten."] : []),
+    ...([...skin.buys, ...skin.sales, own(skin)].some((one) => one?.guessed)
+      ? ["Bei Käufen und Verkäufen am Steam-Markt steht keine Phase. SkinLedger hat sie aus deinem Bestand und der Reihenfolge erschlossen, ein Geschäft kann deshalb zu einer anderen Phase gehören."] : []),
+  ].join(" ");
+}
+
+/** Float, Muster und Aufgeklebtes der eigenen Stücke. Beides ändert den Preis des Skins hier nicht. */
+function renderPieces(skin) {
+  const pieces = (own(skin)?.pieces ?? []).toSorted((a, b) => (a.float ?? 1) - (b.float ?? 1));
+  $("skin-pieces").hidden = !pieces.length;
+  $("piece-list").replaceChildren(...pieces.slice(0, PIECES).map(({ float, pattern, attached = [] }) => el("li", {},
+    ...(float ? [el("p", {}, "Float ", el("b", { textContent: floatText(float) }), el("small", { textContent: `Muster ${pattern}` }))] : []),
+    ...(attached.length ? [el("ul", {}, ...attached.map((name) => {
+      const price = state.offerEur(name);
+      return el("li", { className: "result-line" }, el("span", { textContent: name }), el("span", { textContent: price === null ? "kein Preis" : eur(price) }));
+    }))] : []))));
+  $("piece-note").textContent = [
+    pieces.length > PIECES ? `Und ${num(pieces.length - PIECES)} weitere.` : "",
+    pieces.some((piece) => piece.attached) ? "Sticker und Anhänger stehen mit ihrem günstigsten Angebot auf CSFloat da, so als wären sie einzeln. Im Preis des Skins sind sie nicht enthalten." : "",
+  ].filter(Boolean).join(" ");
 }
 
 function renderDetail() {
@@ -369,32 +423,44 @@ function renderDetail() {
   const series = seriesOf(skin);
   const price = priceNow(skin);
   const { kind, title, detail } = splitName(skin.name);
-  $("skin-image").replaceChildren(itemImage(skin.icon, 360, skin.color));
+  $("skin-image").replaceChildren(itemImage(skin.icon, 360, skin.color, symbolOf(skin.name)));
   $("skin-kind").textContent = kind;
   $("skin-name").textContent = detail ? `${title}, ${detail}` : title;
   $("skin-status").replaceChildren(...skin.lots.map(badge));
-  $("skin-link").href = `https://csfloat.com/search?market_hash_name=${encodeURIComponent(skin.name)}`;
-  const gain = gainOf(lot, price);
+  $("skin-link").href = `https://csfloat.com/search?market_hash_name=${encodeURIComponent(marketName(skin.name))}${hasPhase(skin.name) ? `&paint_index=${paintOf(skin.name)}` : ""}`;
+  $("skin-phase").textContent = phaseText(skin);
+  $("skin-phase").hidden = !$("skin-phase").textContent;
+  const gain = gainToday(lot, series);
   const sold = lot.status === "sold";
   $("skin-result").hidden = !gain;
+  // Der Grund steht darunter, siehe phaseText.
+  $("skin-result").classList.toggle("unsure", Boolean(gain?.unsure));
   $("skin-result").replaceChildren(...(gain ? [resultRow({
-    title: lot.count > 1 ? "Ergebnis pro Stück" : "Ergebnis", small: statusText(lot), count: lot.count, cost: lot.paid, diff: gain.diff,
+    title: `${gain.unsure ? "Unsicheres Ergebnis" : "Ergebnis"}${lot.count > 1 ? " pro Stück" : ""}`, small: statusText(lot), count: lot.count, cost: lot.paid, diff: gain.diff,
     valueLabel: sold ? "Verkauft für" : "Heute wert",
-    note: !sold ? `Bei einem Verkauf auf CSFloat gehen davon noch ${eur(price * SALE_FEE)} Gebühr ab (${shareText(SALE_FEE)}).`
+    // Die Gebühr steht sonst gleich darunter in der Verkaufshilfe.
+    note: isHeld(lot) ? "" : !sold ? `Bei einem Verkauf auf CSFloat gehen davon noch ${eur(price * SALE_FEE)} Gebühr ab (${shareText(SALE_FEE)}).`
       : price !== null ? `Nach Gebühren gerechnet. Heute liegt der Preis auf CSFloat bei ${eur(price)}.` : "Nach Gebühren gerechnet.",
   })] : []));
   // Ohne Kaufpreis oder heutigen Preis gibt es nichts zu vergleichen, dann stehen dort nur die bekannten Beträge.
   $("skin-facts").hidden = Boolean(gain);
   $("skin-facts").replaceChildren(...(gain ? [] : [...pairs(lot, price), ...(lot.status === "gone" ? [["Verbleib", fateText(lot.fates, skin.name)]] : [])].map(tile)));
 
+  const held = [lot, ...skin.lots].find(isHeld) ?? null;
+  $("skin-sale").classList.toggle("unsure", Boolean(held && gainToday(held, series)?.unsure));
+  showSale(held, held && priceNow(held.skin), { loading: isLoading(skin.name), rates: state.rates, general: Boolean(series?.general) });
+  renderPieces(skin);
   $("range-buy").hidden = firstDay(lot) === null;
   if (view.detailRange === "buy" && firstDay(lot) === null) view.detailRange = "365";
   setDetailRange(view.detailRange);
   showAlerts(skin.name);
   const rows = journal(skin);
   $("skin-trades-box").hidden = !rows.length;
-  $("skin-trades").replaceChildren(...tableParts(["Datum", "Was", "Einzelheiten", "Betrag"], rows.map((r) =>
-    textRow([formatDay(new Date(r.time)), r.count > 1 ? `${num(r.count)}× ${r.what}` : r.what, r.detail, r.amount]))));
+  $("skin-trades").replaceChildren(...tableParts(["Datum", "Was", "Einzelheiten", "Betrag"], rows.map((r) => {
+    const row = textRow([formatDay(new Date(r.time)), r.count > 1 ? `${num(r.count)}× ${r.what}` : r.what, r.detail, r.amount]);
+    if (r.entry) row.children[2].replaceChildren(entryLink(r.entry, r.detail));
+    return row;
+  })));
   $("skin-note").textContent = series?.scaled
     ? "Dieser Skin wird oft mit teuren Stickern verkauft. Der Verlauf ist deshalb auf das günstigste Angebot umgerechnet, ältere Werte sind nur ungefähr."
     : "";
@@ -424,6 +490,9 @@ function openLot(lot, range) {
 /** Nach neuen Daten: denselben Skin mit frischen Werten zeigen. */
 export function refreshDetail() {
   if (!$("skin").open) return;
+  // Mit dem letzten eigenen Eintrag kann auch der Artikel verschwinden.
+  const { skin } = view.lot;
+  if (skin.lots.length && !state.skins.some((s) => s.name === skin.name)) return $("skin").close();
   view.lot = freshLot(view.lot);
   renderDetail();
 }
@@ -432,7 +501,8 @@ export function refreshDetail() {
 export function openByName(name) {
   const known = state.skins.find((s) => s.name === name);
   if (known) return openLot(known.lots[0], "buy");
-  const look = state.past?.looks.get(name);
+  // Ein Alarm kann für einen Doppler ohne Phase gelten, dann zeigt er das Bild einer Phase.
+  const look = state.past?.looks.get(name) ?? state.skins.find((s) => marketName(s.name) === name);
   const skin = { name, icon: look?.icon, color: look?.color, owned: 0, buys: [], sales: state.entries.filter((e) => e.name === name && e.kind === "sale" && e.eur !== null), got: [], lost: [], lots: [] };
   openLot({ skin, status: "gone", count: 1, buys: [], sales: [], got: [], free: true, fates: [], paid: null, soldFor: null, last: 0 }, "365");
 }
@@ -465,6 +535,7 @@ export function initSkins(shared, refreshPrice) {
     view.shown += PAGE;
     renderSkins();
   });
+  $("skin-entry").addEventListener("click", () => newEntry(view.lot.skin.name));
   $("skin-close").addEventListener("click", () => $("skin").close());
   $("skin").addEventListener("click", (e) => e.target === $("skin") && $("skin").close());
   $("skin").addEventListener("close", () => showTooltip(null));

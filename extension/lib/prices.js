@@ -39,9 +39,20 @@ export function compact(rows, now = Date.now()) {
 /** Median aus den benachbarten Verkaufstagen, damit einzelne Fantasiepreise nicht durchschlagen. */
 export function smooth(values, window = WINDOW) {
   const size = Math.min(window, values.length);
+  // Das Fenster rückt höchstens um einen Wert weiter und bleibt dabei sortiert. Es jedes Mal neu zu
+  // sortieren wäre bei Hunderten Verläufen der größte Teil der Wartezeit beim Start.
+  const sorted = values.slice(0, size).sort((a, b) => a - b);
+  const mid = size >> 1;
+  let from = 0;
   return values.map((_, i) => {
-    const from = Math.max(0, Math.min(i - (size >> 1), values.length - size));
-    return median(values.slice(from, from + size));
+    if (from < Math.min(i - mid, values.length - size)) {
+      const next = values[from + size];
+      let at = sorted.indexOf(values[from++]);
+      for (; at > 0 && sorted[at - 1] > next; at--) sorted[at] = sorted[at - 1];
+      for (; at < size - 1 && sorted[at + 1] < next; at++) sorted[at] = sorted[at + 1];
+      sorted[at] = next;
+    }
+    return size % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   });
 }
 

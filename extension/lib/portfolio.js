@@ -1,8 +1,8 @@
 import { fatesOf, itemMoves, notBought, notSold } from "./fate.js";
+import { lacksPhase, marketName } from "./phases.js";
 import { priceAt, today } from "./prices.js";
 
-
-export const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
+const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
 
 /**
  * Ordnet Käufe und Verkäufe je Artikelname zu. Verkauft gilt zuerst, was zuerst gekauft
@@ -20,11 +20,15 @@ export const average = (list) => (list.length ? list.reduce((a, b) => a + b, 0) 
  * Es bildet den Posten „stored“ und zählt in `owned` mit. `stored` ist seine Anzahl, `still` nennt
  * die Bewegungen im Verlauf, bei denen es nur den Platz gewechselt hat. `allSales` muss stimmen:
  * Fehlen Marktverkäufe, sähe Verkauftes sonst wie noch angeboten aus.
+ *
+ * Eine Doppler-Phase steht im Namen und ist damit ein eigener Skin, siehe own-phases.js. Welches Stück
+ * bei `history.unsure` kam oder ging, ist nur vermutet, deshalb bleiben Herkunft und Verbleib dort offen.
+ * `guessed` am Skin heißt, dass schon die Phase im Bestand nur vermutet ist.
  */
 export function buildSkins(entries, items, icons = {}, colors = {}, history = null, floatPrices = {}, { allSales = true } = {}) {
   const skins = new Map();
   const get = (name) => {
-    if (!skins.has(name)) skins.set(name, { name, icon: icons[name] ?? null, color: colors[name] ?? null, owned: 0, buys: [], sales: [], got: [], lost: [], stored: 0, still: [] });
+    if (!skins.has(name)) skins.set(name, { name, icon: icons[name] ?? null, color: colors[name] ?? colors[marketName(name)] ?? null, owned: 0, buys: [], sales: [], got: [], lost: [], stored: 0, still: [] });
     return skins.get(name);
   };
   for (const item of items ?? []) {
@@ -32,11 +36,15 @@ export function buildSkins(entries, items, icons = {}, colors = {}, history = nu
     skin.owned = item.count;
     skin.icon = item.icon ?? skin.icon;
     skin.color = item.color ?? skin.color;
+    if (item.guessed) skin.guessed = true;
   }
   for (const e of entries) {
     if (e.source === "shop" || e.eur === null) continue;
     if (e.kind === "purchase") get(e.name).buys.push(e);
     else if (e.kind === "sale") get(e.name).sales.push(e);
+    else continue;
+    // Bei Dopplern hat jede Phase ihr eigenes Bild.
+    if (e.icon) get(e.name).icon ??= e.icon;
   }
   const moves = itemMoves(history);
   // Eingelagertes kann älter sein als der Verlauf, dann fehlt sein Zugang.
@@ -48,9 +56,11 @@ export function buildSkins(entries, items, icons = {}, colors = {}, history = nu
     skin.icon ??= look?.icon ?? null;
     skin.color ??= look?.color ?? null;
   }
+  const isUnsure = ({ name, event }) => history?.unsure?.has(`${event}|${name}`);
   for (const skin of skins.values()) {
-    skin.got = notBought(moves.got.get(skin.name), skin.buys);
-    skin.lost = notSold(moves.lost.get(skin.name), skin.sales);
+    skin.icon ??= icons[marketName(skin.name)] ?? null;
+    skin.got = notBought(moves.got.get(skin.name), skin.buys).map((piece) => (isUnsure(piece) ? { ...piece, kind: "unclear", other: null } : piece));
+    skin.lost = notSold(moves.lost.get(skin.name), skin.sales).map((piece) => (isUnsure(piece) ? { ...piece, sure: false } : piece));
     skin.buys.sort((a, b) => a.time - b.time);
     skin.sales.sort((a, b) => a.time - b.time);
     // Ein Verkauf kann nur etwas verbrauchen, das vorher gekauft wurde.
@@ -123,6 +133,22 @@ export function gainOf({ status, paid, soldFor }, price) {
   if (paid === null || value === null) return null;
   // Mit den gerundeten Beträgen rechnen, die auch angezeigt werden.
   return { diff: Math.round(value) - Math.round(paid), ratio: paid ? value / paid - 1 : 0 };
+}
+
+/** Ob der heutige Preis zu einer anderen Doppler-Phase gehören kann als das Stück. `general` siehe updateSeries in dashboard.js. */
+export const isPriceUnsure = (skin, series) => lacksPhase(skin.name) || Boolean(skin.guessed || series?.general);
+
+/**
+ * Ob der Gewinn eines Postens nur vermutet ist: Bei Dopplern vom Steam-Markt kann der Kauf zu einer anderen
+ * Phase gehören, und die kostet womöglich ein Vielfaches.
+ */
+export const isGainUnsure = ({ status, skin, buys, sales }, series) => [...buys, ...sales].some((e) => e.guessed)
+  || (status === "sold" ? lacksPhase(skin.name) && skin.buys.length > 1 : isPriceUnsure(skin, series));
+
+/** gainOf mit dem heutigen Preis, dazu `unsure`, siehe isGainUnsure. */
+export function gainToday(lot, series) {
+  const gain = gainOf(lot, priceAt(series, today()));
+  return gain && { ...gain, unsure: isGainUnsure(lot, series) };
 }
 
 /** Preisänderung am Markt in den letzten `days` Tagen, unabhängig von eigenen Käufen. */

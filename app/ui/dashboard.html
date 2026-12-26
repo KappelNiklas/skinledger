@@ -32,6 +32,7 @@
 
 <main>
   <ul id="update-note" aria-live="polite" hidden></ul>
+  <ul id="backup-note" aria-live="polite" hidden></ul>
   <ul id="source-status" aria-live="polite" hidden></ul>
   <div id="price-progress" hidden>
     <p id="price-text" aria-live="polite"></p>
@@ -74,6 +75,8 @@
       <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Den CSFloat-Key trägst du danach neu ein.</p>
       <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
       <p class="status" role="status" data-backup-status hidden></p>
+      <p class="hint">Du hast woanders gekauft oder verkauft? Das kannst du auch ohne Browser eintragen.</p>
+      <button type="button" class="quiet" data-add-entry>Kauf oder Verkauf eintragen</button>
     </div>
   </section>
 
@@ -98,6 +101,8 @@
       <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Den CSFloat-Key trägst du danach neu ein.</p>
       <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
       <p class="status" role="status" data-backup-status hidden></p>
+      <p class="hint">Du hast woanders gekauft oder verkauft? Das kannst du auch ohne Browser eintragen.</p>
+      <button type="button" class="quiet" data-add-entry>Kauf oder Verkauf eintragen</button>
     </div>
   </section>
 
@@ -105,6 +110,7 @@
     <div class="page-head">
       <h2>Ausgaben</h2>
       <div class="filters">
+        <button type="button" class="quiet" data-add-entry title="Kauf oder Verkauf von einer anderen Seite eintragen">Eintragen</button>
         <label><span class="sr">Zeitraum</span><select id="period"></select></label>
         <fieldset class="segmented">
           <legend class="sr">Ansicht</legend>
@@ -354,6 +360,13 @@
   </div>
   <ul class="result-parts" id="skin-result"></ul>
   <dl class="tiles boxed" id="skin-facts"></dl>
+  <p class="sub" id="skin-phase" hidden></p>
+  <section id="skin-sale" aria-labelledby="sale-title" hidden>
+    <h3 id="sale-title">Heute verkaufen <small>pro Stück, nach Gebühren</small></h3>
+    <ul id="sale-places"></ul>
+    <p id="sale-verdict" role="status"></p>
+    <p class="hint" id="sale-note"></p>
+  </section>
   <div class="section-head">
     <p id="skin-delta"></p>
     <fieldset class="segmented">
@@ -368,6 +381,11 @@
   <div class="chart" id="skin-chart"></div>
   <ul class="legend" id="skin-legend"></ul>
   <p class="sub" id="skin-note"></p>
+  <section id="skin-pieces" aria-labelledby="piece-title" hidden>
+    <h3 id="piece-title">Deine Stücke</h3>
+    <ul id="piece-list"></ul>
+    <p class="hint" id="piece-note"></p>
+  </section>
   <section id="skin-alerts" aria-labelledby="alert-title">
     <div class="section-head">
       <h3 id="alert-title">Preisalarm</h3>
@@ -396,8 +414,65 @@
     <p class="hint" id="alert-hint"></p>
   </section>
   <details id="skin-trades-box" open><summary>Was damit passiert ist</summary><div class="scroll"><table id="skin-trades"></table></div></details>
+  <div class="row"><button type="button" id="skin-entry" class="quiet">Kauf oder Verkauf eintragen</button></div>
   <details><summary>Verlauf als Tabelle anzeigen</summary><div class="scroll numbers" id="skin-table"></div></details>
   <p><a id="skin-link" target="_blank" rel="noreferrer">Bei CSFloat ansehen</a></p>
+</dialog>
+
+<dialog id="entry" aria-labelledby="entry-title">
+  <button type="button" id="entry-close" class="quiet" aria-label="Schließen">✕</button>
+  <form id="entry-form" novalidate>
+    <h2 id="entry-title"></h2>
+    <p class="hint">Für Käufe und Verkäufe auf anderen Seiten oder unter Freunden. Was bei Steam und CSFloat war, lädt SkinLedger selbst.</p>
+    <fieldset class="segmented">
+      <legend class="sr">Art</legend>
+      <label><input type="radio" name="entry-kind" value="purchase"><span>Kauf</span></label>
+      <label><input type="radio" name="entry-kind" value="sale"><span>Verkauf</span></label>
+    </fieldset>
+    <div class="field">
+      <label for="entry-name">Artikel</label>
+      <input id="entry-name" placeholder="AK-47 | Redline (Field-Tested)" maxlength="200" aria-describedby="entry-name-note">
+      <ul class="suggest" id="entry-names" aria-label="Vorschläge"></ul>
+      <p class="hint" id="entry-name-note" role="status"></p>
+    </div>
+    <div class="fields">
+      <div class="field">
+        <label for="entry-count">Anzahl</label>
+        <input id="entry-count" inputmode="numeric" autocomplete="off" maxlength="6" aria-describedby="entry-count-note">
+        <p class="hint" id="entry-count-note" role="status"></p>
+      </div>
+      <div class="field">
+        <label for="entry-amount">Gesamtbetrag</label>
+        <input id="entry-amount" inputmode="decimal" autocomplete="off" maxlength="20" aria-describedby="entry-amount-note entry-hint">
+        <p class="hint" id="entry-amount-note" role="status"></p>
+      </div>
+      <div class="field">
+        <label for="entry-currency">Währung</label>
+        <select id="entry-currency"><option value="EUR">€</option><option value="USD">US-$</option></select>
+      </div>
+    </div>
+    <p class="hint" id="entry-hint"></p>
+    <div class="fields two">
+      <div class="field">
+        <label for="entry-day">Datum</label>
+        <input id="entry-day" type="date" aria-describedby="entry-day-note">
+        <p class="hint" id="entry-day-note" role="status"></p>
+      </div>
+      <div class="field">
+        <label for="entry-place">Wo</label>
+        <input id="entry-place" placeholder="Skinport" maxlength="40">
+        <ul class="suggest" id="entry-places" aria-label="Vorschläge"></ul>
+      </div>
+    </div>
+    <p class="sub" id="entry-sum"></p>
+    <ul id="entry-warnings" role="status"></ul>
+    <p class="status bad" id="entry-status" role="alert" hidden></p>
+    <div class="row">
+      <button id="entry-save">Speichern</button>
+      <button type="button" id="entry-cancel" class="quiet">Abbrechen</button>
+      <button type="button" id="entry-delete" class="quiet danger">Löschen</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="settings" aria-labelledby="settings-title">
@@ -414,24 +489,6 @@
       </div>
     </section>
     <section>
-      <fieldset id="accent"><legend>Farbe</legend></fieldset>
-      <p class="hint">Gilt sofort, ohne Speichern. Fuchsia ist der Standard. Zu helle oder dunkle eigene Farben werden lesbar gemacht.</p>
-    </section>
-    <section id="alerts">
-      <h3>Preisalarme</h3>
-      <p class="hint" id="alert-checked" role="status"></p>
-      <ul id="alert-list"></ul>
-      <button type="button" id="alert-check" class="quiet">Jetzt prüfen</button>
-      <label class="choice">Im Hintergrund weiterlaufen <input type="checkbox" role="switch" id="background"></label>
-      <p class="hint">Solange es einen Alarm gibt, startet SkinLedger mit Windows und bleibt nach dem Schließen neben der Uhr. Geprüft wird jede Stunde, auch ohne Browser. Ausgeschaltet prüft es nur, solange das Fenster offen ist.</p>
-    </section>
-    <section>
-      <label class="switch">Weihnachten <input type="checkbox" role="switch" id="christmas"></label>
-      <p class="hint">Schnee, Musik und Rot-Grün. Deine Farbe oben kommt zurück, wenn du es ausschaltest.</p>
-      <p class="hint" id="christmas-calm" hidden>Es schneit nicht, weil in deinem System Animationen ausgeschaltet sind.</p>
-      <label id="christmas-sound" hidden>Lautstärke <input type="range" id="christmas-volume" min="0" max="100"></label>
-    </section>
-    <section>
       <h3>Daten</h3>
       <label class="choice">Automatisch aktualisieren
         <select id="auto-sync">
@@ -444,16 +501,64 @@
       </label>
       <p class="hint">Gilt sofort, ohne Speichern. Sind deine Daten älter, lädt SkinLedger sie von selbst neu, solange der Browser offen ist.</p>
       <p class="hint">„Aktualisieren“ lädt nur, was neu dazugekommen ist. Fehlt etwas, lade die Käufe und Verkäufe noch einmal ganz. Was jede Quelle liefert, zeigt der Datentest. Du findest ihn im Browser hinter dem SkinLedger-Symbol.</p>
-      <div class="row">
-        <button type="button" id="reload-all" class="quiet">Käufe und Verkäufe neu laden</button>
-        <button type="button" id="wipe" class="quiet danger">Gespeicherte Daten und Key löschen</button>
-      </div>
+      <button type="button" id="reload-all" class="quiet">Käufe und Verkäufe neu laden</button>
+    </section>
+    <section>
+      <h3>Sicherung</h3>
       <p class="hint">Eine Sicherung ist eine Datei mit allen Daten und deiner Farbe, zum Beispiel für einen neuen PC. Der CSFloat-Key ist nicht dabei, den trägst du dort neu ein.</p>
       <div class="row">
         <button type="button" id="backup-save" class="quiet">Sicherung speichern</button>
         <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
       </div>
       <p class="status" role="status" data-backup-status hidden></p>
+      <label class="choice">Automatisch sichern
+        <select id="auto-backup">
+          <option value="0">Aus</option>
+          <option value="7">Jede Woche</option>
+          <option value="30">Jeden Monat</option>
+        </select>
+      </label>
+      <code id="backup-folder" hidden></code>
+      <div class="row">
+        <button type="button" id="backup-choose" class="quiet">Ordner wählen</button>
+        <button type="button" id="backup-show" class="quiet" hidden>Ordner zeigen</button>
+      </div>
+      <p class="status" id="backup-auto-status" role="status" hidden></p>
+      <p class="hint">SkinLedger legt die Sicherung von selbst in diesen Ordner und behält dort die letzten 8. Sie ist nicht verschlüsselt: Liegt der Ordner in einer Cloud, kann jeder mit Zugriff darauf deine Käufe und Verkäufe lesen.</p>
+    </section>
+    <section id="alerts">
+      <h3>Preisalarme</h3>
+      <p class="hint" id="alert-checked" role="status"></p>
+      <ul id="alert-list"></ul>
+      <button type="button" id="alert-check" class="quiet">Jetzt prüfen</button>
+      <div id="jumps">
+        <label class="choice">Große Sprünge melden
+          <select id="jump-share" aria-describedby="jump-hint">
+            <option value="0">Aus</option>
+            <option value="10">Ab 10 %</option>
+            <option value="20">Ab 20 %</option>
+            <option value="30">Ab 30 %</option>
+          </select>
+        </label>
+        <p class="hint" id="jump-hint"></p>
+        <p class="hint" id="jump-note" role="status" hidden></p>
+        <ul id="jump-list" hidden></ul>
+      </div>
+      <label class="choice">Im Hintergrund weiterlaufen <input type="checkbox" role="switch" id="background"></label>
+      <p class="hint">Solange es einen Alarm gibt oder große Sprünge gemeldet werden, startet SkinLedger mit Windows und bleibt nach dem Schließen neben der Uhr. Geprüft wird jede Stunde, auch ohne Browser. Ausgeschaltet prüft es nur, solange das Fenster offen ist.</p>
+    </section>
+    <section>
+      <fieldset id="accent"><legend>Farbe</legend></fieldset>
+      <p class="hint">Gilt sofort, ohne Speichern. Fuchsia ist der Standard. Zu helle oder dunkle eigene Farben werden lesbar gemacht.</p>
+      <label class="switch">Weihnachten <input type="checkbox" role="switch" id="christmas"></label>
+      <p class="hint">Schnee, Musik und Rot-Grün. Deine Farbe oben kommt zurück, wenn du es ausschaltest.</p>
+      <p class="hint" id="christmas-calm" hidden>Es schneit nicht, weil in deinem System Animationen ausgeschaltet sind.</p>
+      <label id="christmas-sound" hidden>Lautstärke <input type="range" id="christmas-volume" min="0" max="100"></label>
+    </section>
+    <section>
+      <h3>Löschen</h3>
+      <p class="hint">Deine Farbe und gespeicherte Sicherungen bleiben. Eigene Einträge lassen sich danach nur aus einer Sicherung zurückholen.</p>
+      <button type="button" id="wipe" class="quiet danger">Gespeicherte Daten und Key löschen</button>
     </section>
   </form>
 </dialog>

@@ -1,3 +1,5 @@
+import { readPiece } from "./item-details.js";
+import { lacksPhase, withPhase } from "./phases.js";
 import { SourceError, request, sleep } from "./util.js";
 import { rarityColor } from "./steam-market.js";
 
@@ -51,9 +53,11 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
     const body = await res.json().catch(() => null);
     if (!body?.success) throw new SourceError("Steam hat das Inventar nicht lesbar geliefert.");
     const descriptions = new Map((body.descriptions ?? []).map((d) => [`${d.classid}_${d.instanceid}`, d]));
+    const properties = new Map((body.asset_properties ?? []).map((a) => [a.assetid, a.asset_properties]));
     for (const asset of body.assets ?? []) {
       const d = descriptions.get(`${asset.classid}_${asset.instanceid}`);
       if (!d) continue;
+      const { paint, ...piece } = readPiece(properties.get(asset.assetid), d);
       items.push({
         id: asset.assetid,
         name: d.market_hash_name,
@@ -61,6 +65,8 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
         color: rarityColor(d),
         count: Number(asset.amount) || 1,
         sellable: d.marketable === 1 || context === PROTECTED,
+        ...(lacksPhase(d.market_hash_name) && paint ? { paint } : {}),
+        ...(Object.keys(piece).length ? { piece } : {}),
       });
     }
     if (!body.more_items) return items;
@@ -71,19 +77,24 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
   throw new SourceError("Das Steam-Inventar ließ sich nicht vollständig laden.");
 }
 
-/** Gleiche Artikel zusammengefasst: [{ name, icon, color, count, sellable }]. */
+/**
+ * Gleiche Artikel zusammengefasst: [{ name, icon, color, count, sellable, paint, pieces }]. Doppler sind nach
+ * Phase getrennt, `paint` ist ihre Nummer. Phasen, die SkinLedger nicht kennt, bleiben zusammen. `pieces` nennt Float, Muster und Sticker einzelner Stücke.
+ */
 export function groupItems(items) {
-  const byName = new Map();
+  const groups = new Map();
   const seen = new Set();
-  for (const { id, name, icon, color, count, sellable } of items) {
+  for (const { id, name, icon, color, count, sellable, paint, piece } of items) {
     if (seen.has(id)) continue;
     seen.add(id);
-    const group = byName.get(name) ?? { name, icon, color, count: 0, sellable: false };
+    const key = withPhase(name, paint);
+    const group = groups.get(key) ?? { name, icon, color, count: 0, sellable: false, ...(paint ? { paint } : {}) };
     group.count += count;
     group.sellable ||= sellable;
-    byName.set(name, group);
+    if (piece) (group.pieces ??= []).push(piece);
+    groups.set(key, group);
   }
-  return [...byName.values()];
+  return [...groups.values()];
 }
 
 export async function loadInventory(options) {

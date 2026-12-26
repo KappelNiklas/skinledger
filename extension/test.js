@@ -87,7 +87,9 @@ async function runHistory(card, signal) {
     if (error.name === "AbortError") return null;
     return { items: null, error: messageOf(error) };
   });
-  const stock = inventory?.items && Object.fromEntries(inventory.items.map((i) => [i.name, i.count]));
+  const stock = inventory?.items && {};
+  // Doppler stehen je Phase einmal da, der Verlauf kennt nur den Namen.
+  for (const { name, count } of inventory?.items ?? []) stock[name] = (stock[name] ?? 0) + count;
   const report = historyReport(result.events, { stock, protectedMissing: inventory?.protectedMissing, ledger });
   const loaded = { items: result.events, total: result.older ? null : result.events.length, error: result.error };
   finish(card, [loaded]);

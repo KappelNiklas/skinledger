@@ -1,3 +1,4 @@
+import { lacksPhase, marketName, paintOf, withPhase } from "./phases.js";
 import { HEAD, SourceError, fingerprint, knownFrom, request, sleep, toDate } from "./util.js";
 
 const API = "https://csfloat.com/api/v1";
@@ -85,11 +86,16 @@ const RARITY = { 1: "b0c3d9", 2: "5e98d9", 3: "4b69ff", 4: "8847ff", 5: "d32ce6"
 
 export function normalizeTrade(raw, role) {
   const cents = Number(raw.contract?.price ?? raw.price);
+  const item = raw.contract?.item;
+  const name = item?.market_hash_name ?? item?.item_name ?? "(ohne Namen)";
   return {
     isCs: true,
-    icon: raw.contract?.item?.icon_url ?? null,
-    color: RARITY[raw.contract?.item?.rarity] ?? null,
-    name: raw.contract?.item?.market_hash_name ?? raw.contract?.item?.item_name ?? "(ohne Namen)",
+    icon: item?.icon_url ?? null,
+    color: RARITY[item?.rarity] ?? null,
+    name,
+    // Die Lackierung zählt nur bei Dopplern, dort nennt sie die Phase. Siehe phases.js.
+    ...(lacksPhase(name) && item.paint_index > 0 ? { paint: item.paint_index } : {}),
+    ...(item?.float_value > 0 ? { float: item.float_value } : {}),
     date: toDate(raw.created_at ?? raw.contract?.created_at),
     kind: role === "buyer" ? "purchase" : "sale",
     status: DONE.has(raw.state) ? "done" : DEAD.has(raw.state) ? "dead" : "open",
@@ -138,9 +144,13 @@ export function unknownTypes(transactions) {
   return [...new Set(transactions.map((tx) => tx.type))].filter((type) => !CASH.test(type) && !INTERNAL.has(type));
 }
 
-/** Verkäufe je Tag, ohne Key abrufbar: [{ day, count, avg_price (US-Cent) }]. Unbekannte Artikel liefern []. */
+/**
+ * Verkäufe je Tag, ohne Key abrufbar: [{ day, count, avg_price (US-Cent) }]. Unbekannte Artikel liefern [].
+ * Steht eine Doppler-Phase im Namen, sind es nur die Verkäufe dieser Phase.
+ */
 export async function loadSalesHistory(name, { signal, fetchFn } = {}) {
-  const res = await request(`${API}/history/${encodeURIComponent(name)}/graph`, { credentials: "omit", signal }, fetchFn);
+  const paint = paintOf(name);
+  const res = await request(`${API}/history/${encodeURIComponent(marketName(name))}/graph${paint ? `?paint_index=${paint}` : ""}`, { credentials: "omit", signal }, fetchFn);
   if (res.status === 404) return [];
   if (res.status === 429) throw new SourceError("CSFloat bremst gerade wegen zu vieler Anfragen. Versuche es in ein paar Stunden erneut.");
   if (!res.ok) throw new SourceError(`Der CSFloat-Preisverlauf antwortet mit Fehler ${res.status}.`);
@@ -154,4 +164,13 @@ export async function loadPriceList({ signal, fetchFn } = {}) {
   const list = await res.json().catch(() => null);
   if (!Array.isArray(list)) throw new SourceError("Die CSFloat-Preisliste hat ein unerwartetes Format.");
   return new Map(list.map((row) => [row.market_hash_name, row.min_price]));
+}
+
+/** Dasselbe je Doppler-Phase, ebenfalls ohne Key: Map(Name mit Phase -> cent). CSFloats eigene Erweiterung liest diese Liste. */
+export async function loadPhaseList({ signal, fetchFn } = {}) {
+  const res = await request(`${API}/listings/price-list/doppler`, { credentials: "omit", signal }, fetchFn);
+  if (!res.ok) throw new SourceError(`Die CSFloat-Preisliste für Doppler antwortet mit Fehler ${res.status}.`);
+  const list = (await res.json().catch(() => null))?.data;
+  if (!Array.isArray(list)) throw new SourceError("Die CSFloat-Preisliste für Doppler hat ein unerwartetes Format.");
+  return new Map(list.map((row) => [withPhase(row.market_hash_name, row.paint_index), row.min_price]).filter(([name]) => !lacksPhase(name)));
 }

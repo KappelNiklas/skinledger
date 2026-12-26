@@ -1,4 +1,4 @@
-import { net, realEvents } from "./stock.js";
+import { realEvents } from "./stock.js";
 
 // Liest aus dem Inventarverlauf, woher Artikel kamen und was aus ihnen wurde. Grundlage sind Steams
 // englische Ereignistexte (ItemHistory_… in csgo_english.txt), so wie maskText sie stehen lässt.
@@ -112,30 +112,43 @@ export function itemMoves(history) {
   return { got, lost, stored };
 }
 
-/** Streicht zu jedem Geschäft den zeitlich nächsten Zu- oder Abgang, der dazu passt. */
-function without(pieces, trades, kindsOf) {
-  const rest = [...pieces];
-  for (const trade of trades) {
+/** Welche Zu- und Abgänge zu einem Geschäft passen, die wahrscheinlichste Art zuerst. */
+const BOUGHT_AS = { market: ["market", "unclear"], csfloat: ["trade", "unclear"], manual: ["trade", "unclear"] };
+const SOLD_AS = { market: ["sold", "listed", "unclear"], csfloat: ["given", "swapped", "unclear"], manual: ["given", "swapped", "unclear"] };
+
+/** Findet zu jedem Geschäft den zeitlich nächsten Zu- oder Abgang, der dazu passt: seine Stelle in `pieces`, sonst -1. */
+function match(pieces, trades, kindsOf) {
+  const used = new Set();
+  return trades.map((trade) => {
     for (const kind of kindsOf[trade.source] ?? []) {
       let best = -1;
-      rest.forEach((piece, i) => {
-        if (piece.kind === kind && (best < 0 || Math.abs(piece.time - trade.time) < Math.abs(rest[best].time - trade.time))) best = i;
+      pieces.forEach((piece, i) => {
+        if (!used.has(i) && piece.kind === kind && (best < 0 || Math.abs(piece.time - trade.time) < Math.abs(pieces[best].time - trade.time))) best = i;
       });
       if (best < 0) continue;
-      rest.splice(best, 1);
-      break;
+      used.add(best);
+      return best;
     }
-  }
-  return rest;
+    return -1;
+  });
 }
+export const matchBuys = (pieces, buys) => match(pieces, buys, BOUGHT_AS);
+export const matchSales = (pieces, sales) => match(pieces, sales, SOLD_AS);
 
-/** Zugänge, die nicht als Kauf bekannt sind. Marktkäufe stehen vollständig unter den Käufen. */
+const without = (pieces, places) => {
+  const used = new Set(places);
+  return pieces.filter((_, i) => !used.has(i));
+};
+
+/**
+ * Zugänge, die nicht als Kauf bekannt sind. Marktkäufe stehen vollständig unter den Käufen. Was selbst
+ * eingetragen ist, kam wie bei CSFloat als Trade: Der Kauf ersetzt ihn, sonst zählte das Stück doppelt.
+ */
 export const notBought = (pieces = [], buys) =>
-  without(pieces, buys, { market: ["market", "unclear"], csfloat: ["trade", "unclear"] }).filter((piece) => piece.kind !== "market");
+  without(pieces, matchBuys(pieces, buys)).filter((piece) => piece.kind !== "market");
 
 /** Abgänge, die nicht als Verkauf bekannt sind. */
-export const notSold = (pieces = [], sales) =>
-  without(pieces, sales, { market: ["sold", "listed", "unclear"], csfloat: ["given", "swapped", "unclear"] });
+export const notSold = (pieces = [], sales) => without(pieces, matchSales(pieces, sales));
 
 /** Eingelagertes und Angebotenes kann zurückgekommen und erst danach verbraucht worden sein. */
 const RANK = { listed: 1, unclear: 2, storage: 3 };

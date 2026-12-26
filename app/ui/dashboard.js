@@ -1,5 +1,7 @@
-import { SOURCES, forgetMarks, toCash, toEntries } from "./lib/ledger.js";
-import { buildSeries, converter, isCheap, isFresh, isStale } from "./lib/prices.js";
+import { SOURCES, forgetMarks, manualTime, ratesMissing, singlePieces, toCash, toEntries } from "./lib/ledger.js";
+import { buildSeries, converter, isCheap, isFresh, isStale, today } from "./lib/prices.js";
+import { lacksPhase, marketName } from "./lib/phases.js";
+import { guessPhases, namePhases } from "./lib/own-phases.js";
 import { traceCrafts } from "./lib/crafts.js";
 import { allItems, buildSkins } from "./lib/portfolio.js";
 import { buildPast } from "./lib/stock.js";
@@ -8,6 +10,7 @@ import { $, el, num, showTooltip } from "./lib/ui.js";
 import { NO_BROWSER, browserReady, browserStatus, clearBrowser, installState, loadPrice, onBrowserStatus, openExtensionPage, savedInBrowser, syncHistory, syncInventory, syncRates, syncSource, taskFor } from "./browser.js";
 import { CHECK_EVERY_MS, DEFAULT_DAYS, isDue } from "./auto-sync.js";
 import { initBackup } from "./backup.js";
+import { backupIfDue, initAutoBackup } from "./backup-auto.js";
 import { copyFolder, initGuide, showFolder } from "./guide.js";
 import { store } from "./store.js";
 import { initSpending, renderSpending } from "./view-spending.js";
@@ -16,6 +19,7 @@ import { initChristmas, restChristmas } from "./christmas.js";
 import { initUpdate } from "./update.js";
 import { initAlerts } from "./view-alerts.js";
 import { initCrafts, renderCrafts } from "./view-crafts.js";
+import { initEntry } from "./view-entry.js";
 import { initReview, renderReview } from "./view-review.js";
 import { initSkins, openByName, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
 
@@ -32,10 +36,19 @@ const state = {
   // Verkaufsverläufe in Dollar wie gespeichert, daraus berechnete Preise in Euro für die Anzeige.
   rawPrices: {}, prices: {},
   entries: [], cash: [], skins: [], crafts: [],
+  // Selbst eingetragene Käufe und Verkäufe, siehe manual.js. Kein Teil von `ledger`: Laden ändert sie nie.
+  manual: [],
   // Inventar samt Lagereinheiten und Angeboten am Markt, siehe allItems. null, solange es fehlt.
   items: null,
   // Frühere Bestände, siehe buildPast. null, solange der Inventarverlauf fehlt.
   past: null,
+  // Bilder aus dem Inventarverlauf, Doppler mit Phase im Namen.
+  looks: {},
+  // Ob die Erweiterung Preise je Doppler-Phase laden kann. Wird beim Verbinden geklärt.
+  phases: true,
+  hasHistory: (name) => Boolean(state.rawPrices[historyName(name)]),
+  /** Günstigstes Angebot in Euro-Cent oder null, auch für Aufgeklebtes. */
+  offerEur: (name) => (toEur && offerOf(name) > 0 ? toEur(offerOf(name), today()) : null),
   // Nach wie vielen Tagen von selbst aktualisiert wird und wann es zuletzt versucht wurde.
   autoSync: DEFAULT_DAYS, triedAt: null,
 };
@@ -105,7 +118,8 @@ function renderStatus() {
   $("source-status").hidden = !problems.length;
 }
 
-function render() {
+/** Alles um den Bereich herum: Anleitung, Navigation und Hinweise. Liefert, ob der Bereich zu sehen ist. */
+function renderFrame() {
   const hasData = state.entries.length > 0 || Boolean(state.inventory?.items?.length);
   const active = activeView();
   const { connected } = browserStatus();
@@ -118,19 +132,27 @@ function render() {
     else a.removeAttribute("aria-current");
   });
   if (!syncing) renderStatus();
+  return !guide;
+}
+
+function render() {
   showTooltip(null);
-  if (!guide) VIEWS[active]();
+  if (renderFrame()) VIEWS[activeView()]();
 }
 
 function rebuild() {
-  state.entries = toEntries(state.ledger, state.rates);
+  const known = namePhases(toEntries(state.ledger, state.rates, state.manual), state.inventory?.items);
+  // In den Listen steht eine Phase nur, wenn sie sicher ist. Bei den Skins kommt dazu, was sich aus dem Bestand ergibt.
+  state.entries = known.entries;
+  const { entries, items, history } = guessPhases(singlePieces(state.entries), known.items, state.history);
   state.cash = toCash(state.ledger, state.rates);
   const both = (field) => ({ ...state.ledger.csfloat?.[field], ...state.ledger.market?.[field] });
-  state.skins = buildSkins(state.entries, state.inventory?.items, both("icons"), both("colors"), state.history, state.inventory?.floatPrices,
+  state.skins = buildSkins(entries, items, both("icons"), both("colors"), history, state.inventory?.floatPrices,
     { allSales: Boolean(state.ledger.market?.syncedAt && !state.ledger.market.error) });
-  state.items = allItems(state.inventory?.items, state.skins);
-  state.past = buildPast(state.history, state.inventory?.floatPrices, state.skins);
-  state.crafts = traceCrafts(state.history, state.skins, state.entries);
+  state.items = allItems(items, state.skins);
+  state.looks = history?.looks ?? {};
+  state.past = buildPast(history, state.inventory?.floatPrices, state.skins);
+  state.crafts = traceCrafts(history, state.skins, state.entries);
   toEur = converter(state.rates);
   state.prices = {};
   for (const name of new Set([...state.skins.map((s) => s.name), ...(state.past?.looks.keys() ?? [])])) updateSeries(name);
@@ -139,19 +161,30 @@ function rebuild() {
 
 const offerOf = (name) => state.inventory?.floatPrices?.[name];
 
+/** Unter diesem Namen wird der Verlauf geladen. Eine ältere Erweiterung kennt nur alle Phasen eines Dopplers zusammen. */
+const historyName = (name) => (state.phases ? name : marketName(name));
+
 /** Auch ohne Verlauf ist über das günstigste Angebot schon ein heutiger Preis bekannt. */
 function updateSeries(name) {
-  const series = buildSeries(state.rawPrices[name], offerOf(name), toEur);
+  const seriesOf = (one) => buildSeries(state.rawPrices[one], offerOf(one), toEur);
+  let series = seriesOf(name);
+  // Ohne Preis für diese Phase gilt der für alle zusammen, `general` steht für den Hinweis dazu.
+  if (!series && marketName(name) !== name) {
+    series = seriesOf(marketName(name));
+    if (series) series.general = true;
+  }
   if (series) state.prices[name] = series;
   else delete state.prices[name];
 }
 
+/** `name` kommt aus historyName. */
 function fetchPrice(name) {
   if (!fetching.has(name)) {
     const load = async () => {
       const raw = await loadPrice(name, { offer: offerOf(name) });
       state.rawPrices[name] = raw;
       updateSeries(name);
+      if (lacksPhase(name)) state.skins.filter((skin) => skin.name !== name && marketName(skin.name) === name).forEach((skin) => updateSeries(skin.name));
       await store.set({ [PRICE_KEY + name]: raw });
     };
     fetching.set(name, load().finally(() => fetching.delete(name)));
@@ -162,10 +195,17 @@ function fetchPrice(name) {
 const hasFreshPrice = (name) => Boolean(state.rawPrices[name]) && isFresh(state.rawPrices[name]);
 
 /** Wer einen Skin öffnet, sieht einen aktuellen Verlauf, auch wenn der eigentlich noch reichen würde. */
-async function refreshPrice(name) {
+async function refreshPrice(skin) {
+  const name = historyName(skin);
+  // Berechnet sind nur eigene Artikel. Ein Alarm kann auch zu einem anderen führen.
+  if (!state.prices[skin]) {
+    updateSeries(skin);
+    refreshDetail();
+  }
   if (hasFreshPrice(name)) return;
   try {
     await fetchPrice(name);
+    updateSeries(skin);
     refreshDetail();
   } catch (error) {
     // Der gespeicherte Verlauf bleibt stehen.
@@ -181,8 +221,8 @@ async function refreshPrice(name) {
 async function loadPrices({ onlyMissing = false } = {}) {
   if (pricing) return;
   const last = (skin) => skin.buys.at(-1)?.time ?? 0;
-  const missing = (name) => !state.rawPrices[name];
-  const stale = ({ name, owned }) => isStale(state.rawPrices[name], { offer: offerOf(name), owned: owned > 0 });
+  const missing = (name) => !state.hasHistory(name);
+  const stale = ({ name, owned }) => isStale(state.rawPrices[historyName(name)], { offer: offerOf(historyName(name)), owned: owned > 0 });
   // Nie gekaufte Artikel wie Drops können Hunderte sein. Für sie reicht ein Verlauf, sofern sie etwas wert sind.
   const mine = state.skins.filter((skin) => skin.owned || skin.buys.length);
   const skins = [...mine]
@@ -193,7 +233,7 @@ async function loadPrices({ onlyMissing = false } = {}) {
   const past = [...new Set([...state.skins.map((s) => s.name), ...(state.past?.looks.keys() ?? [])])]
     .filter((name) => !tracked.has(name) && missing(name) && !isCheap(offerOf(name)))
     .sort((a, b) => (offerOf(b) ?? 0) - (offerOf(a) ?? 0));
-  const queue = [...skins, ...past];
+  const queue = [...new Set([...skins, ...past].map(historyName))];
   if (!queue.length) return;
   pricing = true;
   state.priceError = null;
@@ -248,6 +288,7 @@ async function sync() {
     $("sync").disabled = false;
     $("sync").textContent = "Aktualisieren";
     renderStatus();
+    backupIfDue();
     return;
   }
   $("sync").textContent = "Lädt …";
@@ -282,17 +323,18 @@ async function sync() {
     });
     await store.set({ history: state.history });
     done("history", !state.history.error);
-    const traded = ["market", "csfloat"].flatMap((id) => (state.ledger[id]?.entries ?? []).map((e) => e.name));
+    const traded = [...["market", "csfloat"].flatMap((id) => state.ledger[id]?.entries ?? []), ...state.manual].map((e) => marketName(e.name));
     state.inventory = await syncInventory(state.inventory, [...new Set([...traded, ...Object.keys(state.history.looks)])], { fallbackId: state.ledger.csfloat?.steamId });
     // Frühere Bestände werden vom Inventar aus zurückgerechnet. Das geht nur, wenn beide zusammenpassen.
     const together = state.history.syncedAt >= started && state.inventory.syncedAt >= started;
     if (together && (!state.inventory.protectedMissing || !state.history.stock)) {
-      state.history.stock = { at: state.inventory.syncedAt, items: state.inventory.items };
+      state.history.stock = { at: state.inventory.syncedAt, items: state.inventory.items.map(({ pieces, ...item }) => item) };
     }
     await store.set({ inventory: state.inventory, history: state.history });
     done("inventory", !state.inventory.error);
     try {
-      state.rates = await syncRates(state.ledger, state.rates);
+      const mine = { entries: state.manual.map((e) => ({ currency: e.currency, time: manualTime(e) })) };
+      state.rates = await syncRates({ ...state.ledger, mine }, state.rates);
       state.ratesError = null;
     } catch (error) {
       state.ratesError = error.message;
@@ -308,13 +350,45 @@ async function sync() {
     refreshDetail();
   }
   await loadPrices();
+  backupIfDue();
+}
+
+/** Speichert die eigenen Einträge und zeigt sie gleich an. Scheitert das Speichern, bleibt der alte Stand. */
+async function saveManual(list) {
+  await store.set({ manual: list });
+  state.manual = list;
+  rebuild();
+  refreshDetail();
+  completeManual().catch(console.error);
+}
+
+/** Holt für eigene Einträge, was bis zum nächsten Aktualisieren fehlen würde: Angebote und Kurse, beides auch ohne Browser. */
+async function completeManual() {
+  if (syncing) return;
+  const since = ratesMissing(state.manual, state.rates);
+  const names = [...new Set(state.manual.flatMap((e) => [e.name, marketName(e.name)]))].filter((name) => !offerOf(name));
+  const [rates, offers] = await Promise.all([since === null ? null : native.rates(since), names.length ? native.offers(names) : null]);
+  if (syncing) return;
+  const found = Object.keys(offers?.offers ?? {}).length > 0;
+  if (rates) state.rates = { ...state.rates, ...rates };
+  if (found) {
+    const before = state.inventory ?? { items: null, error: null, protectedMissing: false, syncedAt: null };
+    state.inventory = { ...before, floatPrices: { ...before.floatPrices, ...offers.offers } };
+    await store.set({ inventory: state.inventory });
+  }
+  if (rates) await store.set({ rates: state.rates });
+  if (rates || found) {
+    rebuild();
+    refreshDetail();
+  }
+  if (browserStatus().connected && !browserStatus().tooOld) await loadPrices({ onlyMissing: true });
 }
 
 /** Ob jetzt von selbst aktualisiert werden soll. Das erste Laden bleibt dem Klick überlassen. */
 async function isOld() {
   const key = await native.readKey();
   const { connected, tooOld } = browserStatus();
-  const hasData = state.entries.length || state.inventory?.items?.length;
+  const hasData = hasEntries(state.ledger) || state.inventory?.items?.length;
   // Nach dem Aufwachen fehlt oft noch das Netz. Der Versuch würde scheitern und den nächsten verzögern.
   if (syncing || !connected || tooOld || state.outdated || !hasData || !navigator.onLine) return false;
   // Ohne Key kann CSFloat nie aktuell werden und zählt deshalb nicht mit.
@@ -409,9 +483,9 @@ async function greet() {
   if (!syncing) renderStatus();
   // Nach dem Öffnen gilt der gespeicherte Stand. Geladen wird nur, was noch fehlt, oder alles, wenn er zu alt ist.
   if (state.outdated) return;
-  const incomplete = state.entries.length && (saved.schema !== SCHEMA || !saved.history);
+  const incomplete = hasEntries(saved.ledger) && (saved.schema !== SCHEMA || !saved.history);
   if (saved.syncing || incomplete || await isOld()) sync();
-  else if (!syncing) loadPrices({ onlyMissing: true });
+  else if (!syncing) loadPrices({ onlyMissing: true }).then(backupIfDue);
 }
 
 /** Versteht die Erweiterung ein anderes Protokoll, kommt auf die Frage nach ihrer Version vielleicht nie eine Antwort. */
@@ -428,7 +502,9 @@ function watchBrowser() {
     $("browser-text").textContent = connected ? "Browser verbunden" : "Browser nicht verbunden";
     if (connected) state.offline = state.guide = false;
     else state.task = null;
-    render();
+    // Die Zahlen ändern sich dadurch nicht. Gezeichnet wird nur, wenn der Bereich eben noch verdeckt war.
+    const covered = $(`view-${activeView()}`).hidden;
+    if (renderFrame() && covered) render();
     if (connected && !tooOld) greeting = greet().catch(console.error);
     if (tooOld) checkOldBridge().catch(console.error);
   });
@@ -444,7 +520,8 @@ async function start() {
   initSkins(state, refreshPrice);
   initCrafts(state);
   initReview(state);
-  Object.assign(state, { ledger: saved.ledger ?? {}, rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
+  initEntry(state, saveManual);
+  Object.assign(state, { ledger: saved.ledger ?? {}, manual: saved.manual ?? [], rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
   for (const [key, raw] of Object.entries(saved)) {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;
   }
@@ -456,7 +533,9 @@ async function start() {
   rebuild();
   watchBrowser();
   setInterval(syncIfOld, CHECK_EVERY_MS);
-  initUpdate({ isBusy: () => syncing || pricing });
+  const isBusy = () => syncing || pricing;
+  initUpdate({ isBusy });
+  initAutoBackup({ schema: SCHEMA, isBusy });
 }
 
 start();

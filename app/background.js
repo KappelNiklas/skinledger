@@ -1,11 +1,12 @@
 /**
- * Was die Preisalarme von Windows brauchen: Preise ohne Browser, Meldungen, das Symbol neben der
- * Uhr und den Start mit Windows. Die Alarme selbst gehören dem Fenster, siehe ui/view-alerts.js.
+ * Was Preisalarme und Sprünge von Windows brauchen: Preise ohne Browser, Meldungen, das Symbol neben der
+ * Uhr und den Start mit Windows. Gerechnet wird im Fenster, siehe ui/view-alerts.js.
  * Deshalb wird es beim Schließen nur versteckt und rechnet unsichtbar weiter.
  */
 import path from "node:path";
 import { Menu, Notification, Tray, app, ipcMain, nativeImage, net, powerMonitor } from "electron";
-import { loadPriceList } from "../extension/lib/csfloat.js";
+import { loadPhaseList, loadPriceList } from "../extension/lib/csfloat.js";
+import { hasPhase } from "../extension/lib/phases.js";
 import { loadRates } from "../extension/lib/rates.js";
 import { SourceError } from "../extension/lib/util.js";
 
@@ -16,6 +17,7 @@ export const HIDDEN = "--hidden";
 const KEEP_MS = 10 * 60000;
 const TIMEOUT_MS = 60000;
 const KEEP_NOTES = 20;
+const DAY = 864e5;
 
 export const wantsHidden = (argv) => argv.includes(HIDDEN);
 
@@ -27,11 +29,25 @@ const quiet = (error) => {
 };
 
 let list = null;
+/** Dasselbe je Doppler-Phase. Geladen wird es nur, wenn jemand nach einer Phase fragt. */
+let phases = null;
+const isOld = (saved, fresh) => fresh || !saved || Date.now() - saved.at > KEEP_MS;
 /** Günstigste Angebote in US-Cent: { at, offers }. Ein fehlender Artikel oder Preis fehlt auch hier. */
 async function loadOffers(names, fresh) {
-  if (fresh || !list || Date.now() - list.at > KEEP_MS) list = { offers: await loadPriceList(online()), at: Date.now() };
-  const rows = names.map((name) => [name, list.offers.get(name)]).filter(([, cents]) => Number.isFinite(cents) && cents > 0);
+  if (isOld(list, fresh)) list = { offers: await loadPriceList(online()), at: Date.now() };
+  if (names.some(hasPhase) && isOld(phases, fresh)) {
+    // Fällt nur diese Liste aus, gehen die übrigen Artikel trotzdem.
+    const offers = await loadPhaseList(online()).catch(quiet);
+    phases = offers && { offers, at: Date.now() };
+  }
+  const rows = names.map((name) => [name, (hasPhase(name) ? phases : list)?.offers.get(name)]).filter(([, cents]) => Number.isFinite(cents) && cents > 0);
   return { at: list.at, offers: Object.fromEntries(rows) };
+}
+
+/** Alle Artikelnamen der Liste, als Vorschläge für eigene Einträge. Neue gibt es selten, ein Stand vom selben Tag reicht. */
+async function itemNames() {
+  if (!list || Date.now() - list.at > DAY) list = { offers: await loadPriceList(online()), at: Date.now() };
+  return [...list.offers.keys()];
 }
 
 /** `show` holt das Fenster nach vorn, `send` schickt ihm eine Nachricht. */
@@ -96,14 +112,15 @@ export function startBackground({ show, send }) {
 
   const isText = (value) => typeof value === "string";
   ipcMain.handle("offers", (event, names, fresh) => (Array.isArray(names) ? loadOffers(names.filter(isText), fresh === true).catch(quiet) : null));
-  ipcMain.handle("rates", () => loadRates(new Date(), online()).catch(quiet));
+  ipcMain.handle("item-names", () => itemNames().catch(quiet));
+  ipcMain.handle("rates", (event, since) => loadRates(Number.isFinite(since) ? new Date(since) : new Date(), online()).catch(quiet));
   ipcMain.handle("hidden", () => hidden);
   ipcMain.on("notify", (event, note) => [note?.title, note?.body, note?.open].every(isText) && notify(note));
   ipcMain.on("background", (event, wanted, checkedAt) => setBackground(wanted === true, Number.isFinite(checkedAt) ? checkedAt : null));
 
   return {
     isHidden: () => hidden,
-    /** Schließen versteckt das Fenster, solange Alarme laufen. */
+    /** Schließen versteckt das Fenster, solange Preise geprüft werden. */
     watch(window) {
       const setHidden = (value) => {
         hidden = value;
@@ -112,6 +129,9 @@ export function startBackground({ show, send }) {
       };
       window.webContents.setAudioMuted(hidden);
       window.on("show", () => hidden && setHidden(false));
+      // Damit Preise weiter laden, zeichnet das Fenster auch minimiert. Der Schnee soll es nicht.
+      window.on("minimize", () => send("minimized", true));
+      window.on("restore", () => send("minimized", false));
       window.on("close", (event) => {
         // Ein verstecktes Fenster schließt niemand von Hand, dann will Windows oder ein Installer wirklich beenden.
         if (!on || quitting || hidden) return;

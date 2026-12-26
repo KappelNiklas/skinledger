@@ -1,8 +1,9 @@
 import { HEAD, SourceError } from "./util.js";
 import { loadMarketHistory, normalizeMarketItem } from "./steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "./steam-store.js";
-import { applySaleProceeds, cashMovements, loadPriceList, loadTrades, loadTransactions, normalizeTrade, saleProceeds, unknownTypes } from "./csfloat.js";
+import { applySaleProceeds, cashMovements, loadPhaseList, loadPriceList, loadTrades, loadTransactions, normalizeTrade, saleProceeds, unknownTypes } from "./csfloat.js";
 import { loadInventory } from "./inventory.js";
+import { hasPhase, lacksPhase, marketName } from "./phases.js";
 import { loadInventoryHistory } from "./steam-history.js";
 import { dayKey, loadRates, rateOn } from "./rates.js";
 
@@ -12,6 +13,12 @@ export const SOURCES = [
   { id: "shop", name: "Steam-Shop" },
   { id: "csfloat", name: "CSFloat" },
 ];
+/**
+ * Was die Person selbst einträgt, etwa Käufe bei Skinport oder unter Freunden. Gehört bewusst nicht
+ * zu SOURCES: Es wird nie geladen und liegt im Speicher getrennt unter „manual“, siehe app/ui/manual.js.
+ */
+export const MANUAL = { id: "manual", name: "Eigene Einträge" };
+export const ALL_SOURCES = [...SOURCES, MANUAL];
 
 const slim = (e) => ({
   name: e.name,
@@ -22,6 +29,10 @@ const slim = (e) => ({
   ...(e.feeCents ? { feeCents: e.feeCents } : {}),
   ...(e.gross ? { gross: true } : {}),
   ...(e.taxed ? { taxed: true } : {}),
+  ...(e.paint ? { paint: e.paint } : {}),
+  ...(e.float ? { float: e.float } : {}),
+  // Der Steam-Markt nennt keine Phase, jede hat aber ihr eigenes Bild. Siehe own-phases.js.
+  ...(e.icon && lacksPhase(e.name) ? { icon: e.icon } : {}),
 });
 
 /** Weniger Einträge als von der Quelle angekündigt gilt auch ohne Fehlermeldung als unvollständig. */
@@ -91,7 +102,9 @@ const FETCHERS = { market: fetchMarket, shop: fetchShop, csfloat: fetchCsfloat }
  * Aufbau der gespeicherten Daten je Quelle. Eine höhere Zahl lässt nur diese Quelle beim
  * nächsten Aktualisieren einmal ganz laden, bis dahin bleibt der alte Stand sichtbar.
  */
-const FORMATS = { market: 1, shop: 1, csfloat: 1 };
+const FORMATS = { market: 2, shop: 1, csfloat: 2 };
+/** Format 2 ergänzt nur, was zur Phase eines Dopplers führt. Wer nie einen gehandelt hat, lädt nichts neu. */
+const isCurrent = (id, { format, entries }) => format === FORMATS[id] || (format === 1 && FORMATS[id] === 2 && !entries.some((e) => lacksPhase(e.name)));
 /** Ab und zu alles laden, falls eine Quelle ältere Einträge nachträglich geändert hat. */
 const FULL_EVERY_MS = 30 * 864e5;
 
@@ -100,7 +113,7 @@ const FULL_EVERY_MS = 30 * 864e5;
  * vollständiger Stand erhalten, statt durch weniger Daten ersetzt zu werden.
  */
 export async function syncSource(id, previous, options, now = Date.now()) {
-  const usable = previous?.complete && previous.format === FORMATS[id] && now - previous.fullAt < FULL_EVERY_MS;
+  const usable = previous?.complete && isCurrent(id, previous) && now - previous.fullAt < FULL_EVERY_MS;
   let result;
   try {
     result = await FETCHERS[id](options, usable ? previous : null);
@@ -144,7 +157,8 @@ export async function syncHistory(previous, options, now = Date.now()) {
 }
 
 /**
- * Inventar samt aktuellen CSFloat-Preisen für alle `names` und alles, was im Inventar liegt.
+ * Inventar samt aktuellen CSFloat-Preisen für alle `names` und alles, was im Inventar liegt oder dort
+ * aufgeklebt ist. Bei Dopplern kommen die Preise aller Phasen dazu, unter ihrem Namen mit Phase.
  * Bei Fehlern bleibt der letzte Stand erhalten.
  */
 export async function syncInventory(previous, names, options, now = Date.now()) {
@@ -163,10 +177,14 @@ export async function syncInventory(previous, names, options, now = Date.now()) 
   const items = stock
     ? stock.items.filter((i) => i.sellable || list?.has(i.name)).map(({ sellable, ...item }) => item)
     : previous?.items ?? null;
-  const wanted = [...new Set([...names, ...(items ?? []).map((i) => i.name)])];
-  const floatPrices = list
-    ? Object.fromEntries(wanted.filter((n) => list.has(n)).map((n) => [n, list.get(n)]))
-    : previous?.floatPrices ?? {};
+  const wanted = [...new Set([...names, ...(items ?? []).flatMap((i) => [i.name, ...(i.pieces ?? []).flatMap((piece) => piece.attached ?? [])])].map(marketName))];
+  const phases = wanted.some(lacksPhase) ? await attempt(loadPhaseList) : new Map();
+  const before = Object.entries(previous?.floatPrices ?? {});
+  const doppler = new Set(wanted.filter(lacksPhase));
+  const floatPrices = Object.fromEntries([
+    ...(list ? wanted.filter((n) => list.has(n)).map((n) => [n, list.get(n)]) : before.filter(([n]) => !hasPhase(n))),
+    ...(phases ? [...phases].filter(([n]) => doppler.has(marketName(n))) : before.filter(([n]) => hasPhase(n))),
+  ]);
   return {
     items, floatPrices, error: problems.join(" ") || null,
     protectedMissing: stock ? stock.protectedMissing : Boolean(previous?.protectedMissing),
@@ -190,14 +208,40 @@ export async function syncRates(ledger, known, options) {
 }
 
 /** Alle Einträge in Euro. Was sich nicht umrechnen lässt, bekommt eur = null. */
-export function toEntries(ledger, rates) {
-  return SOURCES.flatMap(({ id }) =>
-    (ledger[id]?.entries ?? []).map((e) => {
+export function toEntries(ledger, rates, manual = []) {
+  const parts = [...SOURCES.map(({ id }) => [id, ledger[id]?.entries ?? []]), [MANUAL.id, manual.map((e) => ({ ...e, time: manualTime(e) }))]];
+  return parts.flatMap(([id, entries]) =>
+    entries.map((e) => {
       const date = e.time ? new Date(e.time) : null;
       const rate = e.currency === "EUR" ? 1 : e.currency === "USD" && date ? rateOn(date, rates) : null;
       const known = rate && e.cents !== null && e.kind !== "unknown" && date;
       return { ...e, source: id, date, eur: known ? e.cents / rate : null };
     }));
+}
+
+/**
+ * Eigene Einträge kennen nur den Tag ("2025-01-06"). Käufe zählen ab seinem Beginn, Verkäufe an seinem
+ * Ende: So passt ein Verkauf auch zu einem Kauf vom selben Tag. Diagramme zählen Tage in UTC, alles
+ * andere in Ortszeit, deshalb liegt der Zeitpunkt in beiden am selben Tag.
+ */
+export function manualTime({ day, kind }) {
+  const [year, month, date] = day.split("-").map(Number);
+  const start = (d) => [Date.UTC(year, month - 1, d), new Date(year, month - 1, d).getTime()];
+  return kind === "sale" ? Math.min(...start(date + 1)) - 1 : Math.max(...start(date));
+}
+
+/** Ein eigener Eintrag kann mehrere Stück nennen. Für die Zuordnung zählt jedes einzeln mit seinem Anteil. */
+export const singlePieces = (entries) => entries.flatMap((e) => (e.source === MANUAL.id
+  ? Array(e.count).fill({ ...e, cents: e.cents / e.count, eur: e.eur === null ? null : e.eur / e.count }) : [e]));
+
+/**
+ * Ab wann Kurse für eigene Einträge fehlen, sonst null. Bekannte Kurse gehören mit dazu, sonst bliebe
+ * dahinter eine Lücke, die `syncRates` nicht mehr sieht.
+ */
+export function ratesMissing(manual, rates) {
+  const times = manual.filter((e) => e.currency === "USD").map(manualTime).filter((time) => !rateOn(new Date(time), rates));
+  const last = Object.keys(rates).sort().at(-1);
+  return times.length ? Math.min(...times, ...(last ? [Date.parse(last)] : [])) : null;
 }
 
 /** Ein- und Auszahlungen bei CSFloat in Euro. */
@@ -228,7 +272,7 @@ export function periodRange(period, entries, now = new Date()) {
  * `own` ist das eigene Geld: Verkaufserlöse bleiben bei Steam und CSFloat als Guthaben
  * liegen und bezahlen spätere Käufe, die deshalb nicht nochmal zählen dürfen. Bei CSFloat
  * sind Ein- und Auszahlungen bekannt. Steam-Aufladungen lassen sich keinem Spiel zuordnen,
- * dort gilt Käufe minus Verkäufe.
+ * dort gilt Käufe minus Verkäufe, ebenso bei eigenen Einträgen.
  */
 export function analyze(entries, period, now = new Date(), cash = []) {
   const { from, to } = periodRange(period, [...entries, ...cash], now);
@@ -247,13 +291,13 @@ export function analyze(entries, period, now = new Date(), cash = []) {
       label: yearly ? String(year) : MONTHS[m % 12],
       year,
       title: yearly ? String(year) : `${MONTHS_LONG[m % 12]} ${year}`,
-      spent: Object.fromEntries(SOURCES.map((s) => [s.id, 0])),
-      earned: Object.fromEntries(SOURCES.map((s) => [s.id, 0])),
+      spent: Object.fromEntries(ALL_SOURCES.map((s) => [s.id, 0])),
+      earned: Object.fromEntries(ALL_SOURCES.map((s) => [s.id, 0])),
     };
     byKey.set(key, bucket);
     buckets.push(bucket);
   }
-  const spent = Object.fromEntries(SOURCES.map((s) => [s.id, 0]));
+  const spent = Object.fromEntries(ALL_SOURCES.map((s) => [s.id, 0]));
   const earned = { ...spent };
   let purchases = 0;
   let sales = 0;
@@ -276,6 +320,7 @@ export function analyze(entries, period, now = new Date(), cash = []) {
     market: spent.market - earned.market,
     shop: spent.shop,
     csfloat: cashInRange.reduce((total, c) => total + c.eur, 0),
+    manual: spent.manual - earned.manual,
   };
   return {
     entries: inRange, buckets, yearly, spent, earned, purchases, sales,
@@ -313,11 +358,11 @@ export function toCsv(entries) {
     if (/^[=+@\t]/.test(s) || /^-(?![\d,]+$)/.test(s)) s = `'${s}`;
     return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const name = Object.fromEntries(SOURCES.map((s) => [s.id, s.name]));
+  const name = Object.fromEntries(ALL_SOURCES.map((s) => [s.id, s.name]));
   const rows = entries.map((e) => [
     e.date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }),
-    name[e.source], KIND_NAMES[e.kind], e.name, amount(e.eur), amount(e.cents), e.currency, e.feeCents ? amount(e.feeCents) : "",
+    name[e.source], KIND_NAMES[e.kind], e.name, amount(e.eur), amount(e.cents), e.currency, e.feeCents ? amount(e.feeCents) : "", e.count ?? "", e.place ?? "",
   ]);
-  const head = ["Datum", "Quelle", "Art", "Artikel", "Betrag EUR", "Originalbetrag", "Originalwährung", "Verkaufsgebühr (Originalwährung)"];
+  const head = ["Datum", "Quelle", "Art", "Artikel", "Betrag EUR", "Originalbetrag", "Originalwährung", "Verkaufsgebühr (Originalwährung)", "Stück (eigene Einträge)", "Wo (eigene Einträge)"];
   return "\ufeff" + [head, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");
 }

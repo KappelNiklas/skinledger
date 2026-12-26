@@ -4,7 +4,7 @@ import { VALUE, resultRow, resultText } from "./lib/result.js";
 import { reviewYear, reviewYears } from "./lib/review.js";
 import { $, delta, el, eur, formatDay, num, tile } from "./lib/ui.js";
 import { drawReview } from "./review-image.js";
-import { countText, craftRow, craftWords, lookOf, valuedCrafts } from "./view-crafts.js";
+import { countText, craftRow, craftWords, valuedCrafts } from "./view-crafts.js";
 import { pastSeries, waitingForPast } from "./view-past.js";
 import { openByName, skinRow } from "./view-skins.js";
 
@@ -55,7 +55,7 @@ export function renderReview() {
   $("review-year").replaceChildren(...years.map((value) => el("option", { value, textContent: value, selected: value === year })));
   $("review-title").textContent = `Dein CS-Jahr ${year}`;
 
-  const review = reviewYear({ entries: state.entries, cash: state.cash, skins: state.skins, crafts, year, priceNow: (name) => priceAt(state.prices[name], today()) });
+  const review = reviewYear({ entries: state.entries, cash: state.cash, skins: state.skins, crafts, year, prices: state.prices, priceNow: (name) => priceAt(state.prices[name], today()) });
   const stock = stockOf(year);
   const running = year === new Date().getFullYear();
   shown = { ...review, stock };
@@ -75,14 +75,16 @@ export function renderReview() {
         note: stock ? "Mit allem, was du gekauft, verkauft und bekommen hast." : "",
       })));
 
+  const which = review.unsure ? "Kein Kauf mit sicherem Ergebnis" : "Kein Kauf dieses Jahres";
   $("review-deals").replaceChildren(
-    box("Bester Kauf", review.best ? dealRow(review.best) : nothing("Kein Kauf dieses Jahres liegt im Plus.")),
-    box("Schlechtester Kauf", review.worst ? dealRow(review.worst) : nothing("Kein Kauf dieses Jahres liegt im Minus.")));
+    box("Bester Kauf", review.best ? dealRow(review.best) : nothing(`${which} liegt im Plus.`)),
+    box("Schlechtester Kauf", review.worst ? dealRow(review.worst) : nothing(`${which} liegt im Minus.`)));
   $("review-crafts").replaceChildren(
     craftBox("Kisten", "opened", review.opened, review.opened.best),
     craftBox("Trade-Ups", "tradeup", review.tradeups, review.tradeups.top));
 
   const notes = ["Gewinn und Verlust gelten pro Stück. Was du noch hast, zählt mit dem heutigen Preis auf CSFloat."];
+  if (review.unsure) notes.push(`${review.unsure === 1 ? "Ein Kauf eines Dopplers steht" : `${num(review.unsure)} Käufe von Dopplern stehen`} nicht zur Wahl für den besten und schlechtesten Kauf, weil die Phase nicht sicher ist.`);
   if (state.past && waitingForPast()) notes.push("Es laden noch Preise. Die Werte können sich deshalb noch ändern.");
   $("review-notes").replaceChildren(...notes.map((textContent) => el("li", { textContent })));
 }

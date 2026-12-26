@@ -5,28 +5,40 @@ import { PRICE, resultText } from "../extension/lib/result.js";
 import { searcher } from "../extension/lib/search.js";
 import { loadMarketHistory, normalizeMarketItem } from "../extension/lib/steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "../extension/lib/steam-store.js";
-import { applySaleProceeds, cashMovements, loadTrades, normalizeTrade, saleProceeds, unknownTypes } from "../extension/lib/csfloat.js";
-import { buildSeries, compact, converter, isStale, loadPrice, priceAt, smooth } from "../extension/lib/prices.js";
+import { applySaleProceeds, cashMovements, loadPhaseList, loadSalesHistory, loadTrades, normalizeTrade, saleProceeds, unknownTypes } from "../extension/lib/csfloat.js";
+import { loadInventory } from "../extension/lib/inventory.js";
+import { certificatePaint } from "../extension/lib/item-details.js";
+import { guessPhases, namePhases } from "../extension/lib/own-phases.js";
+import { hasPhase, lacksPhase, marketName, paintOf, phaseNames, withPhase } from "../extension/lib/phases.js";
+import { buildSeries, compact, converter, isStale, loadPrice, priceAt, smooth, today } from "../extension/lib/prices.js";
 import { byBox, sumCrafts, traceCrafts, valueCrafts } from "../extension/lib/crafts.js";
 import { reviewYear, reviewYears } from "../extension/lib/review.js";
-import { allItems, buildSkins, changeOf, gainOf, inventorySeries, sampleDays, totals } from "../extension/lib/portfolio.js";
+import { allItems, buildSkins, changeOf, gainOf, gainToday, inventorySeries, isPriceUnsure, sampleDays, totals } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
-import { analyze, forgetMarks, monthlyFlow, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
+import { SOURCES, analyze, forgetMarks, manualTime, monthlyFlow, ratesMissing, singlePieces, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
 import { fateBadge, fateText, fatesOf, itemMoves, originText } from "../extension/lib/fate.js";
-import { buildPast, endOfDay, realEvents, stockOn } from "../extension/lib/stock.js";
+import { buildPast, eachStock, endOfDay, realEvents } from "../extension/lib/stock.js";
 import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib/steam-history.js";
 import { historyReport, historyShape } from "../extension/lib/history-report.js";
 import { maskText } from "../extension/lib/event-text.js";
 import { lookFinder, shopItem, symbolOf } from "../extension/lib/item-look.js";
 import { BackupError, FORMAT, backupName, countEntries, hasData, packBackup, parseBackup } from "../app/ui/backup-file.js";
+import { autoName, countParts, describeBackup, hasShrunk, isBackupDue, notReady, surplus } from "../app/ui/backup-plan.js";
 import { CHRISTMAS, PRESETS, STANDARD, contrast, isHex, palette, toHex, toLch } from "../extension/lib/accent.js";
 import { checkAlerts, cleanList, describeHits, latestRate, parsePrice, rearmAt, removeAlert, setAlert } from "../app/ui/alerts.js";
+import { JUMPS, checkJumps, cleanJumps, describeJumps, noJumps, recentJumps } from "../app/ui/jumps.js";
+import { floatNet, saleVerdict, steamLimits, steamNet } from "../app/ui/sale.js";
+import { readPrice, steamPrices } from "../app/steam-price.js";
 import { DEFAULT_DAYS, isDue } from "../app/ui/auto-sync.js";
+import { bestNames, checkEntry, isoToday, nameFinder, placesOf, putEntry, sameDeal } from "../app/ui/manual.js";
 import { compareVersions, extensionTask } from "../app/ui/extension-version.js";
 import { describeUpdate } from "../app/ui/update-text.js";
 import manifest from "../extension/manifest.json" with { type: "json" };
 import program from "../package.json" with { type: "json" };
 import lock from "../package-lock.json" with { type: "json" };
+
+/** Kopien, denn der Bestand bei eachStock gilt nur während des Aufrufs. */
+const stockOn = (days, counts, events) => eachStock(days, counts, events, (stock, day) => ({ day, stock: new Map(stock) }));
 
 const lines = [];
 let failed = 0;
@@ -185,7 +197,7 @@ const ledger = {
 await test("Auswertung: Umrechnung, Erstattung, Unbekanntes bleibt draußen", () => {
   const entries = toEntries(ledger, parseRates(ecb));
   const a = analyze(entries, "all", new Date(2025, 2, 15));
-  eq([a.spent, a.totalSpent, a.totalEarned, a.purchases, a.sales, a.months], [{ market: 1000, shop: 0, csfloat: 1000 }, 2000, 400, 3, 1, 3]);
+  eq([a.spent, a.totalSpent, a.totalEarned, a.purchases, a.sales, a.months], [{ market: 1000, shop: 0, csfloat: 1000, manual: 0 }, 2000, 400, 3, 1, 3]);
   eq(a.buckets.map((b) => b.title), ["Januar 2025", "Februar 2025", "März 2025"]);
   eq(entries.filter((e) => e.eur === null).length, 1);
   eq(analyze(entries, "2024", new Date(2025, 2, 15)).totalSpent, 0);
@@ -206,7 +218,7 @@ await test("Eigenes Geld: Käufe aus Verkaufserlösen zählen nicht nochmal", ()
   };
   const rates = parseRates(ecb);
   const a = analyze(toEntries(l, rates), "all", new Date(2025, 0, 20), toCash(l, rates));
-  eq([a.own, a.totalOwn, a.totalSpent, a.deposits, a.withdrawals], [{ market: 2000, shop: 500, csfloat: 10000 }, 12500, 23500, 1, 0]);
+  eq([a.own, a.totalOwn, a.totalSpent, a.deposits, a.withdrawals], [{ market: 2000, shop: 500, csfloat: 10000, manual: 0 }, 12500, 23500, 1, 0]);
   eq(unknownTypes(tx), ["raffle"]);
   const out = cashMovements([...tx, { type: "withdrawal", balance_offset: -5200, created_at: at }]);
   eq(analyze([], "all", new Date(2025, 0, 20), toCash({ csfloat: { cash: out } }, rates)).own.csfloat, 5000);
@@ -249,7 +261,7 @@ await test("Fehlgeschlagener Abgleich behält den alten Stand", async () => {
 });
 await test("CSV: deutsches Format, keine Formeln", () => {
   const entries = toEntries({ market: { entries: [entry(2025, 1, 6, "purchase", 1234, "EUR", '=A1;"x"')] } }, {});
-  eq(toCsv(entries).split("\r\n")[1], `06.01.2025;Steam-Markt;Kauf;"'=A1;""x""";12,34;12,34;EUR;`);
+  eq(toCsv(entries).split("\r\n")[1], `06.01.2025;Steam-Markt;Kauf;"'=A1;""x""";12,34;12,34;EUR;;;`);
 });
 await test("Kaufverlauf trennt Spiel und Artikel in der Anzeige", async () => {
   const r = await loadStoreHistory({ fetchFn: async () => new Response(storePage.replace(/var g_historyCursor.*?;/, "")), pauseMs: 0 });
@@ -365,6 +377,12 @@ await test("Markt: beim nächsten Mal wird nur Neues geladen", async () => {
   await sync(forgetMarks({ market: second }).market, 5000);
   eq(calls, 3);
   await sync({ ...second, format: 0 }, 5000);
+  eq(calls, 3);
+  // Der Stand von 1.2.0 reicht, solange kein Doppler gehandelt wurde. Sonst fehlen dessen Bilder.
+  const last = await sync(null, 5000);
+  await sync({ ...last, format: 1 }, 5000);
+  eq(calls, 1);
+  await sync({ ...last, format: 1, entries: [{ name: "★ Karambit | Doppler (Factory New)" }] }, 5000);
   eq(calls, 3);
 });
 await test("Kaufverlauf: beim nächsten Mal wird nur Neues geladen", async () => {
@@ -599,6 +617,114 @@ await test("Rückblick: bester und schlechtester Kauf, Monat und Jahre", () => {
   eq([review.spent, review.earned, review.purchases, review.month.title, review.month.spent], [2100, 0, 3, "März 2025", 1100]);
   eq([review.best, review.worst].map((d) => [d.skin.name, d.diff, d.sold]), [["B", 500, true], ["C", -180, false]]);
   eq([review.opened.count, review.tradeups.top, reviewYears(entries, [], [{ time: at(2023, 1, 1).time }])], [0, null, [2026, 2025, 2024, 2023]]);
+});
+
+// ---------- Eigene Einträge
+
+const mine = (day, kind, cents, name = AK, more = {}) => ({ id: `${kind} ${day}`, kind, name, count: 1, cents, currency: "EUR", day, place: "Skinport", ...more });
+const isoOf = (day) => new Date(day * DAY).toISOString().slice(0, 10);
+/** Skins aus geladenen Geschäften `loaded` und eigenen Einträgen `own`. */
+const withOwn = (loaded, own, items, history) => buildSkins([...loaded, ...singlePieces(toEntries({}, {}, own))], items, {}, {}, history);
+await test("Eigene Einträge: zählen in allen Summen als eigene Quelle", () => {
+  const own = [mine("2025-01-05", "purchase", 5150, AK, { count: 5, currency: "USD" }), mine("2025-02-01", "sale", 1500), mine("2025-02-02", "purchase", 700, "X", { place: "=Bank" })];
+  const rates = parseRates(ecb);
+  const entries = toEntries(ledger, rates, own);
+  const a = analyze(entries, "all", new Date(2025, 2, 15));
+  // Sonntag: Es gilt der Kurs vom Freitag, 1,03 $ je Euro.
+  eq([a.spent.manual, a.earned.manual, a.own.manual, a.totalSpent, a.totalEarned, a.purchases, a.sales], [5700, 1500, 4200, 7700, 1900, 5, 2]);
+  eq(a.totalOwn, a.own.market + a.own.shop + 4200);
+  eq(a.buckets.map((b) => [b.spent.manual, b.earned.manual]), [[5000, 0], [700, 1500], [0, 0]]);
+  eq(monthlyFlow(entries, "all", new Date(2025, 2, 15)).map((m) => [m.spent, m.earned]), [[7000, 0], [700, 1900], [0, 0]]);
+  const rows = toCsv(entries.filter((e) => e.source === "manual")).split("\r\n");
+  eq([rows[1], rows[3]], [`05.01.2025;Eigene Einträge;Kauf;${AK};50,00;51,50;USD;;5;Skinport`, "02.02.2025;Eigene Einträge;Kauf;X;7,00;7,00;EUR;;1;'=Bank"]);
+  eq(rows.map((r) => r.split(";").length), [10, 10, 10, 10]);
+});
+await test("Eigene Einträge: Laden kennt sie nicht und ändert sie nicht", async () => {
+  eq([SOURCES.map((s) => s.id), Object.keys(forgetMarks(ledger))], [["market", "shop", "csfloat"], ["market", "shop", "csfloat"]]);
+  const own = [mine("2025-01-05", "purchase", 100)];
+  const before = JSON.stringify(own);
+  toEntries({}, {}, own);
+  eq([JSON.stringify(own), toEntries({}, {}).length], [before, 0]);
+});
+await test("Eigene Einträge: der Zeitpunkt liegt in Ortszeit und UTC am selben Tag", () => {
+  for (const day of ["2025-01-31", "2025-03-30", "2025-10-26", "2024-02-29"]) {
+    const [buy, sell] = ["purchase", "sale"].map((kind) => manualTime({ day, kind }));
+    for (const time of [buy, sell]) eq([isoToday(new Date(time)), new Date(time).toISOString().slice(0, 10)], [day, day]);
+    eq(buy < sell, true);
+  }
+});
+await test("Eigene Einträge: fehlende Kurse ohne Lücke nachladen", () => {
+  const usd = (day) => mine(day, "purchase", 100, AK, { currency: "USD" });
+  const rates = { "2024-12-20": 1, "2025-01-06": 1 };
+  eq([ratesMissing([mine("2020-01-01", "purchase", 100), usd("2025-01-10")], rates), ratesMissing([], {})], [null, null]);
+  eq(isoToday(new Date(ratesMissing([usd("2025-03-01")], rates))), "2025-01-06");
+  eq([isoToday(new Date(ratesMissing([usd("2019-03-01"), usd("2025-03-01")], rates))), isoToday(new Date(ratesMissing([usd("2025-03-01")], {})))], ["2019-03-01", "2025-03-01"]);
+});
+await test("Eigene Einträge: ein Kauf ersetzt den Trade im Verlauf, statt doppelt zu zählen", () => {
+  const history = () => historyOf(happened(20000, "You traded with •", [AK, 1]), happened(20008, "Traded", [AK, 1]), happened(20100, "You traded with •", [AK, 1]));
+  const items = [{ name: AK, count: 2 }];
+  const lots = (own, loaded = []) => withOwn(loaded, own, items, history())[0].lots.map((l) => [l.status, l.count, l.paid, l.buys.length, l.got.length]);
+  eq(lots([]), [["owned", 2, null, 0, 2]]);
+  // Bezahlt wurde zwei Tage vor der Lieferung, der andere Trade bleibt ertauscht.
+  eq(lots([mine(isoOf(20098), "purchase", 900)]), [["owned", 2, 900, 1, 1]]);
+  eq(withOwn([], [mine(isoOf(20098), "purchase", 900)], items, history())[0].got.map((p) => p.time / DAY), [20000]);
+  // Beide auf einmal eingetragen, auch mit ungenauem Datum.
+  eq(lots([mine(isoOf(20050), "purchase", 1000, AK, { count: 2 })]), [["owned", 2, 500, 2, 0]]);
+  // Der Kauf bei CSFloat und der eigene nehmen jeder ihren Trade.
+  eq(lots([mine(isoOf(20000), "purchase", 300)], [trade(20099, "purchase", 700, AK, "csfloat")]), [["owned", 2, 500, 2, 0]]);
+  // Drops und Kisteninhalte waren kein Kauf und bleiben stehen.
+  const drop = withOwn([], [mine(isoOf(20000), "purchase", 300)], [{ name: AK, count: 2 }], historyOf(happened(20000, "Unlocked a container", [BOX, -1], [AK, 1]), happened(20001, "You traded with •", [AK, 1])));
+  eq(drop.find((s) => s.name === AK).lots.map((l) => [l.status, l.count, l.buys.length, originText(l.got)]), [["owned", 2, 1, "Kisteninhalt"]]);
+});
+await test("Eigene Einträge: ein Verkauf erklärt den Abgang", () => {
+  const history = () => historyOf(happened(20000, "You traded with •", [AK, 1]), happened(20050, "You traded with •", [AK, -1]), happened(20060, "Unlocked a container", [BOX, -1], [CROWN, 1]), happened(20070, "You traded with •", [CROWN, -1]));
+  const by = (own) => Object.fromEntries(withOwn([], own, [], history()).map((s) => [s.name, s]));
+  eq(by([])[AK].lots.map((l) => [l.status, l.fates[0].kind]), [["gone", "given"]]);
+  const sold = by([mine(isoOf(19999), "purchase", 1000), mine(isoOf(20052), "sale", 1300), mine(isoOf(20070), "sale", 80, CROWN)]);
+  eq([lotsOf(sold[AK]), sold[AK].lost, sold[AK].got], [[["sold", 1, 1000, 1300]], [], []]);
+  // Nie gekauft, aber verkauft: Der Erlös steht neben dem Kisteninhalt.
+  eq(sold[CROWN].lots.map((l) => [l.status, l.free, l.soldFor, originText(l.got)]), [["sold", true, 80, "Kisteninhalt"]]);
+  const sum = totals(Object.values(sold), {}, 5);
+  eq([sum.sold, sum.realized, sum.fee], [1, 300, 0]);
+  // Kauf und Verkauf am selben Tag gehören zusammen.
+  eq(lotsOf(withOwn([], [mine("2025-01-05", "sale", 120), mine("2025-01-05", "purchase", 100)], [], null)[0]), [["sold", 1, 100, 120]]);
+});
+await test("Eigene Einträge: Kisten-Bilanz und Rückblick rechnen mit ihnen", () => {
+  const history = historyOf(happened(20000, "You traded with •", [BOX, 2]), happened(20010, "Unlocked a container", [BOX, -1], [`${BOX} Key`, -1], [AK, 1]), happened(20020, "You traded with •", [AK, -1]));
+  const own = [mine(isoOf(20000), "purchase", 180, BOX, { count: 2 }), mine(isoOf(20020), "sale", 5000)];
+  const skins = withOwn([], own, [{ name: BOX, count: 1 }], history);
+  const entries = toEntries({}, {}, own);
+  const [craft] = valueCrafts(traceCrafts(history, skins, entries), () => 70, 20100);
+  eq([craft.cost, craft.value, craft.free], [90 + 235, 5000, false]);
+  const year = new Date(20000 * DAY).getFullYear();
+  const review = reviewYear({ entries, cash: [], skins, crafts: [craft], priceNow: () => 70, year, now: new Date(20100 * DAY) });
+  eq([review.own, review.spent, review.earned, review.worst.diff, review.opened.diff], [-4820, 180, 5000, -20, 5000 - 325]);
+});
+await test("Eigene Einträge: Formular prüfen", () => {
+  const good = { kind: "sale", name: "  AK-47 |  Redline ", count: " 3 ", amount: "1.234,50 €", currency: "USD", day: "2025-01-06", place: " Skinport " };
+  const check = (change) => checkEntry({ ...good, ...change }, "2026-12-26");
+  eq(check({ id: "a" }), { entry: { id: "a", kind: "sale", name: "AK-47 | Redline", count: 3, cents: 123450, currency: "USD", day: "2025-01-06", place: "Skinport" }, problems: {} });
+  const wrong = [{ name: "  " }, { count: "" }, { count: "0" }, { count: "1,5" }, { count: "-1" }, { count: "10001" }, { amount: "" }, { amount: "0" }, { amount: "-5" }, { amount: "abc" }, { day: "" }, { day: "2026-12-27" }, { day: "2005-01-06" }];
+  for (const change of wrong) eq([change, Object.keys(check(change).problems)], [change, Object.keys(change)]);
+  eq(Object.keys(checkEntry({}, "2026-12-26").problems), ["name", "count", "amount", "day"]);
+  eq([check({ day: "2026-12-26" }).problems, check({ place: undefined }).entry.place, isoToday(new Date(2026, 0, 5, 23, 59))], [{}, "", "2026-01-05"]);
+});
+await test("Eigene Einträge: Namen finden und vorschlagen", () => {
+  const names = ["★ Karambit | Doppler (Factory New)", "AK-47 | Redline (Field-Tested)", "StatTrak™ AK-47 | Redline (Field-Tested)", "AK-47 | Redline (Minimal Wear)", "Sticker | Foo (Holo)", "Sticker | Foo | Holo"];
+  const find = nameFinder(names);
+  eq(["ak-47 redline (field-tested)", "karambit | doppler (factory new)", names[4], "sticker foo holo", "AK-47 | Redlin", ""].map(find), [names[1], names[0], names[4], null, null, null]);
+  const best = (query, own) => bestNames(names, searcher(query), query, own, 3);
+  eq([best("ak47 redline"), best("redline ft", new Set([names[2]]))], [[names[1], names[3], names[2]], [names[2], names[1]]]);
+  eq(placesOf([mine("2025-01-05", "sale", 1, AK, { place: "Freund" }), mine("2025-01-06", "sale", 1, AK, { place: "" }), mine("2025-01-07", "sale", 1, AK, { place: "SkinBaron" })]).slice(0, 4), ["SkinBaron", "Freund", "Skinport", "Buff163"]);
+});
+await test("Eigene Einträge: doppelt Eingetragenes erkennen, ändern an derselben Stelle", () => {
+  const loaded = toEntries({ csfloat: { entries: [entry(2025, 1, 6, "purchase", 1000, "USD", AK)] } }, {}, [mine("2025-02-01", "purchase", 3000, AK, { count: 3 })]);
+  const same = (e) => sameDeal(e, manualTime(e), loaded)?.source ?? null;
+  const usd = (day, cents, more) => mine(day, "purchase", cents, AK, { id: undefined, currency: "USD", ...more });
+  eq([same(usd("2025-01-07", 1010)), same(usd("2025-01-07", 1100)), same(usd("2025-01-09", 1000)), same(usd("2025-01-06", 1000, { kind: "sale" }))], ["csfloat", null, null, null]);
+  eq([same(mine("2025-02-01", "purchase", 1000, AK, { id: "neu" })), same(mine("2025-02-01", "purchase", 1000))], ["manual", null]);
+  const list = [mine("2025-01-01", "sale", 1), mine("2025-01-02", "sale", 2)];
+  eq([putEntry(list, { ...list[0], cents: 9 }).map((e) => e.cents), putEntry(list, mine("2025-01-03", "sale", 3)).map((e) => e.cents)], [[9, 2], [1, 2, 3]]);
 });
 await test("Verbleib: endgültige Gründe zuerst, bei mehreren möglichen nur vermutlich", () => {
   const piece = (time, kind) => ({ time: time * DAY, kind, sure: true });
@@ -934,7 +1060,7 @@ const SAVED = {
   },
   rates: { "2026-12-24": 1.05 }, inventory: { items: null, floatPrices: {}, error: "Fehler", protectedMissing: false, syncedAt: null },
   history: { events: [{ time: 1.7e12, about: "•", items: [{ name: null, change: -1, context: null }] }], looks: {}, older: null },
-  schema: 5, mode: "both", entriesView: "tiles", alerts: { list: [], background: true, checkedAt: null, offers: { A: 12 }, rates: {} }, "float:AK-47 | Redline (Field-Tested)": { at: 1.7e12, offer: null, d: [20000], c: [12.5] }, spaeter: { neu: true },
+  schema: 5, mode: "both", entriesView: "tiles", alerts: { list: [], background: true, checkedAt: null, offers: { A: 12 }, rates: {}, jumps: { share: 10, at: 1.7e12, items: { A: { days: [[20000, 100, 120, 3]], wait: null, up: { at: 1.7e12, from: 100, to: 130 } } } } }, "float:AK-47 | Redline (Field-Tested)": { at: 1.7e12, offer: null, d: [20000], c: [12.5] }, spaeter: { neu: true },
 };
 const LOOK = { accent: "#123456", christmas: "on", "christmas-volume": "35" };
 const refusal = (text) => {
@@ -958,7 +1084,16 @@ await test("Sicherung: kommt genau so zurück, ohne Key und Merker", () => {
   eq([/geheim|syncing"|clearBrowser/.test(text), backupName(now)], [false, "skinledger-sicherung-2026-12-05.json"]);
   // Merker in einer veränderten Datei gelten auch nicht. Ältere Daten sind erlaubt.
   eq(altered((f) => Object.assign(f.data, { syncing: true, schema: 4 })), "angenommen");
+  // Vor den Preissprüngen gab es das Feld nicht.
+  eq(altered((f) => delete f.data.alerts.jumps), "angenommen");
   eq([countEntries(SAVED), hasData(SAVED), hasData({}), hasData({ ledger: { market: { entries: [] } }, mode: "both" })], [2, true, false, false]);
+});
+await test("Sicherung: eigene Einträge sind dabei, ältere Sicherungen ohne sie gehen weiter", () => {
+  const own = [mine("2025-01-05", "purchase", 5150, AK, { count: 5, currency: "USD" }), mine("2025-02-01", "sale", 1500, AK, { place: "" })];
+  const back = parseBackup(packBackup({ ...SAVED, manual: own }, LOOK, 5), 5);
+  eq([back.data.manual, back.entries, hasData({ manual: own }), hasData({ manual: [] })], [own, 4, true, false]);
+  const broken = [{ count: 0 }, { count: 1.5 }, { cents: "5" }, { cents: -5 }, { currency: "GBP" }, { kind: "refund" }, { day: "gestern" }, { day: null }, { id: 5 }, { place: null }];
+  eq(broken.map((change) => altered((f) => (f.data.manual = [{ ...own[0], ...change }]))), broken.map(() => "beschädigt"));
 });
 await test("Sicherung: fremde und neuere Dateien werden erkannt", () => {
   eq(["", "Hallo", packBackup(SAVED, LOOK, 5).slice(0, -20)].map(refusal), Array(3).fill("beschädigt oder keine"));
@@ -974,8 +1109,38 @@ await test("Sicherung: beschädigter Aufbau wird abgelehnt", () => {
     (f) => (f.data.rates["2026-12-24"] = 0), (f) => (f.data.inventory.items = {}), (f) => (f.data.inventory.items = [{ name: "A" }]),
     (f) => delete f.data.history.events, (f) => (f.data.history.looks = { A: null }), (f) => (f.data.history.events[0].items[0].change = 1e12),
     (f) => f.data["float:AK-47 | Redline (Field-Tested)"].d.push(20001), (f) => (f.data["float:B"] = null), (f) => (f.data.alerts = { offers: 5 }),
+    (f) => f.data.alerts.jumps.items.A.days.push([20001, 100]), (f) => (f.data.alerts.jumps.items = { A: null }), (f) => (f.data.alerts.jumps.items.A.up = { at: "x" }),
   ];
   eq(changes.map(altered), changes.map(() => "beschädigt"));
+});
+
+await test("Automatische Sicherung: nur eigene alte Dateien dürfen weg", () => {
+  const own = Array.from({ length: 10 }, (_, i) => autoName(new Date(2026, 0, i + 1, 9, 5, 7)));
+  eq(own[0], "skinledger-automatisch-2026-01-01_09-05-07.json");
+  const others = [backupName(new Date(2020, 0, 1)), "skinledger-automatisch.tmp", own[0].replace(".json", " (1).json"), `x${own[0]}`, `${own[0]}.bak`, "skinledger-automatisch-2020-01-01.json"];
+  eq(surplus([...others, ...own].reverse(), own[9]), [own[1], own[0]]);
+  eq(surplus(own.slice(0, 8), own[7]), []);
+  // Bei zurückgestellter Uhr trägt die neue Datei den ältesten Namen und bleibt trotzdem.
+  eq(surplus(own, own[0]), [own[2], own[1]]);
+});
+await test("Automatische Sicherung: deutlich weniger Einträge je Quelle", () => {
+  eq(countParts({ ledger: SAVED.ledger, history: SAVED.history, manual: [{}, {}, {}] }), { market: 2, csfloat: 0, manual: 3, history: 1 });
+  const before = { market: 100, csfloat: 5, history: 900 };
+  const cases = [[before, false], [{ ...before, market: 80 }, false], [{ ...before, market: 79 }, true], [{ market: 500, history: 900 }, true], [{ ...before, history: 0 }, true], [{ ...before, neu: 3 }, false]];
+  for (const [now, shrunk] of cases) eq([now, hasShrunk(before, now)], [now, shrunk]);
+});
+await test("Automatische Sicherung: nur mit vollständigen Daten", () => {
+  const ready = { ...SAVED, ledger: { ...SAVED.ledger, eigene: { entries: [{ name: "A", kind: "purchase" }] } } };
+  eq([notReady(ready), notReady({}), notReady({ ...ready, syncing: true }), notReady({ ...ready, history: { ...ready.history, older: { time: 1 } } })], [null, "empty", "incomplete", "incomplete"]);
+  eq(notReady({ ...ready, ledger: { market: { ...ready.ledger.market, complete: false } } }), "incomplete");
+});
+await test("Automatische Sicherung: wann sie dran ist und wann sie sich meldet", () => {
+  const [DAY, now] = [864e5, 1.79e12];
+  const on = { folder: "D:\\Sicherung", days: 7, savedAt: now - 6 * DAY, since: now - 90 * DAY };
+  const due = [on, { ...on, savedAt: now - 7 * DAY }, { ...on, savedAt: null }, { ...on, savedAt: now + DAY }, { ...on, savedAt: null, days: 0 }, { ...on, savedAt: null, folder: null }];
+  eq(due.map((state) => isBackupDue(state, now)), [false, true, true, true, false, false]);
+  const notes = [[{ savedAt: now - 13 * DAY }, "folder"], [{ savedAt: now - 15 * DAY }, "folder"], [{ savedAt: null, since: now - DAY }, "folder"], [{ savedAt: now - 15 * DAY }, "busy"], [{ savedAt: now - 15 * DAY }, null], [{ savedAt: now - 15 * DAY, days: 30 }, "write"], [{ savedAt: now - 15 * DAY, days: 0 }, "folder"]];
+  eq(notes.map(([change, problem]) => Boolean(describeBackup({ ...on, ...change }, problem, now).note)), [false, true, false, false, false, false, false]);
 });
 
 await test("Erweiterung: Versionen vergleichen", () => {
@@ -1050,6 +1215,76 @@ await test("Preisalarm: jüngster Kurs", () => {
   eq(latestRate({ "2026-12-22": 1.1, "2026-12-24": 1.2 }, { "2026-12-23": 1.3 }), { day: "2026-12-24", value: 1.2 });
   eq([latestRate(), latestRate({}, undefined)], [null, null]);
 });
+/** Mitternacht in UTC, damit die Stunden in den Tests feste Tage ergeben. */
+const JUMP_START = 20000 * 864e5;
+/** Prüft einen Artikel nach und nach: (Stunde, Preis) -> gemeldete Sprünge. */
+function jumpRun(share) {
+  let jumps = noJumps(share);
+  return (hour, price, alerted) => {
+    const checked = checkJumps(jumps, { owned: ["A"], prices: { A: price }, rate: 1, now: JUMP_START + hour * 36e5, alerted });
+    jumps = checked.jumps;
+    return checked.hits.map((hit) => [hit.name, hit.side, hit.from, hit.to]);
+  };
+}
+await test("Sprünge: erst bestätigt, dann einmal pro Woche", () => {
+  const run = jumpRun(10);
+  // Erster Tag nach dem Einschalten: Es fehlt der Vergleich.
+  eq([run(0, 8000), run(1, 8000), run(2, 9200)], [[], [], []]);
+  const later = jumpRun(10);
+  eq([later(0, 8000), later(1, 8000), later(24, 9200)], [[], [], []]);
+  eq(later(25, 9200), [["A", "up", 8000, 9200]]);
+  eq([26, 48, 90, 190, 200, 300].map((hour) => later(hour, 9300).length), [0, 0, 0, 0, 0, 0]);
+  // In der anderen Richtung zählt es neu.
+  eq([later(301, 7000), later(302, 7000)], [[], [["A", "down", 9300, 7000]]]);
+});
+await test("Sprünge: Ausreißer lösen nichts aus", () => {
+  const now = jumpRun(10);
+  // Ein billiges Angebot am ersten Tag, eines später und eines, das nur im selben Abruf steht.
+  eq([[0, 5000], [1, 8000], [24, 8000], [25, 8000], [26, 5000], [27, 8000], [28, 5000], [28.1, 5000], [29, 8000]].flatMap(([hour, price]) => now(hour, price)), []);
+  const single = jumpRun(10);
+  // Nur eine Prüfung am Tag: Der nächste Tag zählt mit.
+  eq([[0, 5000], [24, 8000], [48, 8000], [49, 8000]].flatMap(([hour, price]) => single(hour, price)), []);
+  const gap = jumpRun(10);
+  gap(0, 8000), gap(1, 8000), gap(24, 9200);
+  // Fehlt der Preis, bleibt alles, wie es war.
+  eq([gap(25, undefined), gap(26, 9200).length], [[], 1]);
+});
+await test("Sprünge: nach langer Pause kein alter Stand", () => {
+  const run = jumpRun(10);
+  eq([[0, 8000], [1, 8000], [24, 9200], [24 * 9, 9200], [24 * 9 + 1, 9200], [24 * 10, 9200], [24 * 10 + 1, 9200]].flatMap(([hour, price]) => run(hour, price)), []);
+});
+await test("Sprünge: Grenzen, Kleinkram, Doppler und Verkauftes", () => {
+  const start = Object.assign({}, ...["A", "B", "C", "★ Karambit | Gamma Doppler (Factory New)"].map((name) => ({ [name]: 1000 })));
+  const steps = (last, share = 20, rate = 1, owned = Object.keys(start)) => {
+    let jumps = noJumps(share), all = [];
+    for (const [hour, prices] of [[0, start], [1, start], [30, last], [31, last]]) {
+      const checked = checkJumps(jumps, { owned: hour < 31 ? Object.keys(start) : owned, prices, rate, now: JUMP_START + hour * 36e5 });
+      jumps = checked.jumps;
+      all.push(...checked.hits);
+    }
+    return [all.map((hit) => [hit.name, hit.side]), Object.keys(jumps.items)];
+  };
+  const last = { A: 1200, B: 1199, C: 700, "★ Karambit | Gamma Doppler (Factory New)": 3000 };
+  eq(steps(last), [[["C", "down"], ["A", "up"]], ["A", "B", "C"]]);
+  eq(steps(last, 20, 1, ["A"]), [[["A", "up"]], ["A"]]);
+  // 10 $ sind bei diesem Kurs unter 5 €.
+  eq(steps(last, 20, 2.5), [[], []]);
+});
+await test("Sprünge: nicht doppelt zum Preisalarm", () => {
+  const run = jumpRun(10);
+  run(0, 8000), run(1, 8000);
+  eq([run(30, 9200, ["A"]), run(31, 9200), run(60, 9300)], [[], [], []]);
+});
+await test("Sprünge: Text und Liste", () => {
+  const plain = (cents) => `${cents / 100} €`;
+  const hit = (name, from, to) => ({ name, side: to > from ? "up" : "down", from, to });
+  eq(describeJumps([hit("AWP | Asiimov (Field-Tested)", 8000, 9200)], plain), { title: "AWP | Asiimov (Field-Tested) ist diese Woche um 15 % gestiegen", body: "Günstigstes Angebot: 92 € statt 80 €", open: "AWP | Asiimov (Field-Tested)" });
+  const many = describeJumps(["A", "B", "C", "D"].map((name) => hit(name, 8000, 6000)), plain);
+  eq([many.title, many.body.split("\n")[0], many.body.split("\n").at(-1), many.open], ["4 große Preissprünge diese Woche", "A: −25 %, 60 € statt 80 €", "und 1 weitere", JUMPS]);
+  const saved = { share: 10, at: 5, items: { A: { days: [], up: { at: JUMP_START, from: 100, to: 120 } }, B: { days: [], down: { at: 5, from: 100, to: 50 } } } };
+  eq(recentJumps(saved, JUMP_START + 1000).map((jump) => jump.name), ["A"]);
+  eq([cleanJumps(saved), cleanJumps(undefined), cleanJumps({ share: 15, items: {} }), cleanJumps({ share: 10 })], [saved, noJumps(), noJumps(), noJumps()]);
+});
 await test("Update: Neustart nur, wenn er nichts unterbricht", () => {
   const ready = { phase: "ready", version: "1.2.0" }, idle = { busy: false, open: false };
   const free = (state, now) => Boolean(describeUpdate(state, now).free);
@@ -1063,6 +1298,227 @@ await test("Update: Symbol und Meldung", () => {
   eq(describeUpdate({ phase: "available", version: "1.2.0" }, idle), { label: "Update auf 1.2.0 laden" });
   eq(describeUpdate({ phase: "loading", version: "1.2.0", percent: 42 }, idle), { label: "Update auf 1.2.0 wird geladen: 42 %" });
   eq(Boolean(describeUpdate({ phase: "available", version: "1.2.0", failed: true }, idle).note), true);
+});
+await test("Verkaufshilfe: Gebühren am Steam-Markt", () => {
+  // 20,36 € sind ein echtes Angebot: 17,71 € für den Verkäufer, 0,88 € für Steam, 1,77 € für CS2.
+  for (const [price, net] of [[2036, 1771], [2757, 2399], [115, 100], [100, 88], [10, 8], [4, 2], [3, 1], [2, 0]]) eq([price, steamNet(price)], [price, net]);
+});
+await test("Verkaufshilfe: Gebühr bei CSFloat wird aufgerundet", () => {
+  eq([floatNet(5000, 0.02), floatNet(350, 0.02), floatNet(351, 0.02), floatNet(3, 0.02)], [4900, 343, 343, 2]);
+});
+await test("Verkaufshilfe: Fazit und Grenzen", () => {
+  const plain = (cents) => `${cents} ct`;
+  eq(saleVerdict(100, 120, plain), "Mehr Geld: Steam (+20 ct), aber nur als Guthaben.");
+  eq(saleVerdict(120, 100, plain), "Mehr Geld: CSFloat (+20 ct), auszahlbar.");
+  eq([saleVerdict(null, 100, plain), saleVerdict(100, null, plain)], ["", ""]);
+  eq(steamLimits(1.2), { most: 150000, wallet: 165000 });
+});
+await test("Steam-Preis: lesen, behalten, bremsen", async () => {
+  eq(readPrice({ lowest_price: "1 353,85€", median_price: "1.400,--€" }), 135385);
+  eq([readPrice({}), readPrice({ lowest_price: "$5.00" })], [null, null]);
+  let now = 0, calls = [], status = 200;
+  const price = steamPrices(async (url) => (calls.push(url), json({ success: true, lowest_price: "2,00€" }, status)), () => now);
+  eq(await Promise.all([price("A | B"), price("A | B")]), [{ cents: 200 }, { cents: 200 }]);
+  eq([calls.length, calls[0].endsWith("=A%20%7C%20B")], [1, true]);
+  now = 59 * 60000; await price("A | B"); eq(calls.length, 1);
+  now = 61 * 60000; await price("A | B"); eq(calls.length, 2);
+  // Unbrauchbare Namen gehen nicht hinaus.
+  eq([await price(""), await price("a\nb"), await price(5), await price("x".repeat(201)), calls.length], [null, null, null, null, 2]);
+  // Nach 429 bleibt es für alle Artikel still, Bekanntes gilt weiter.
+  status = 429; eq([await price("C"), await price("D"), await price("A | B"), calls.length], [null, null, { cents: 200 }, 3]);
+  now += 16 * 60000; status = 200; eq([await price("C"), calls.length], [{ cents: 200 }, 4]);
+  now += 2 * 60000; for (let i = 0; i < 20; i++) await price(`N${i}`);
+  eq(calls.length, 16);
+});
+const KD = "★ Karambit | Doppler (Factory New)";
+const kd = (phase) => KD.replace("Doppler", `Doppler ${phase}`);
+await test("Doppler-Phasen: Nummer und Name", () => {
+  eq([withPhase(KD, 415), withPhase(KD, 999), withPhase(KD, undefined), withPhase("AK-47 | Redline (Field-Tested)", 415)], [kd("Ruby"), KD, KD, "AK-47 | Redline (Field-Tested)"]);
+  // Dieselbe Nummer heißt je Messer anders, dieselbe Phase hat je Messer eine andere Nummer.
+  eq(["★ Butterfly Knife", "★ StatTrak™ Shadow Daggers", "★ Talon Knife", "★ Bayonet"].map((knife) => paintOf(`${knife} | Doppler Phase 2 (Factory New)`)), [618, 618, 853, 419]);
+  eq(["★ Bayonet | Gamma Doppler Emerald (Factory New)", "Glock-18 | Gamma Doppler Emerald (Factory New)"].map(paintOf), [568, 1119]);
+  eq([marketName(kd("Black Pearl")), marketName(KD), paintOf(KD)], [KD, KD, null]);
+  for (const name of [KD, "★ Talon Knife | Doppler (Minimal Wear)", "Glock-18 | Gamma Doppler (Field-Tested)"]) {
+    for (const phase of phaseNames(name)) eq([phase, hasPhase(phase), lacksPhase(phase), marketName(phase), withPhase(name, paintOf(phase))], [phase, true, false, name, phase]);
+  }
+  eq([phaseNames(KD).length, phaseNames("★ Bayonet | Gamma Doppler (Factory New)").length, phaseNames(kd("Ruby")), phaseNames("Fracture Case")], [7, 5, [], []]);
+});
+await test("Doppler-Phasen: Preise und Verlauf von CSFloat", async () => {
+  const rows = [[KD, 415, 900000], [KD, 420, 80000], [KD, 999, 5]].map(([market_hash_name, paint_index, min_price]) => ({ market_hash_name, paint_index, min_price }));
+  eq([...await loadPhaseList({ fetchFn: async () => json({ data: rows }) })], [[kd("Ruby"), 900000], [kd("Phase 3"), 80000]]);
+  const urls = [];
+  const fetchFn = async (url) => (urls.push(decodeURIComponent(url.split("/history/")[1])), json([]));
+  await loadSalesHistory(kd("Ruby"), { fetchFn });
+  await loadSalesHistory(KD, { fetchFn });
+  eq(urls, [`${KD}/graph?paint_index=415`, `${KD}/graph`]);
+});
+await test("Inventar: Phase, Float und Sticker je Stück", async () => {
+  const sticker = `<div><img title="Sticker: Crown (Foil)" src="x"><img title="Charm: Lil' Ava"></div>`;
+  const asset = (assetid, classid) => ({ assetid, classid, instanceid: "0", amount: "1" });
+  const look = (classid, market_hash_name, icon_url, value) => ({ classid, instanceid: "0", market_hash_name, icon_url, marketable: 1, tags: [], descriptions: value ? [{ value }] : [] });
+  const props = (assetid, paint, float) => ({ assetid, asset_properties: [{ propertyid: 1, int_value: "412" }, { propertyid: 2, float_value: float }, ...(paint ? [{ propertyid: 7, int_value: String(paint) }] : [])] });
+  const main = { success: 1, assets: [asset("1", "a"), asset("2", "b"), asset("3", "a"), asset("4", "c"), asset("5", "d")],
+    descriptions: [look("a", KD, "ruby"), look("b", KD, "p3"), look("c", KD, "neu"), look("d", "AK-47 | Redline (Field-Tested)", "ak", sticker)],
+    asset_properties: [props("1", 415, "0.01"), props("2", 420, "0.03"), props("3", 415, "0.02"), props("4", 999, "0.04"), props("5", 282, "0.2")] };
+  const fetchFn = async (url) => (/xml=1/.test(url) ? new Response("<steamID64>76561198000000000</steamID64>") : json(/\/730\/2\?/.test(url) ? main : { success: 1 }));
+  const { items } = await loadInventory({ fetchFn, pauseMs: 0 });
+  eq(items.map((i) => [i.name, i.paint ?? null, i.count, i.pieces.map((p) => p.float)]), [[KD, 415, 2, [0.01, 0.02]], [KD, 420, 1, [0.03]], [KD, 999, 1, [0.04]], ["AK-47 | Redline (Field-Tested)", null, 1, [0.2]]]);
+  eq(items[3].pieces[0], { float: 0.2, pattern: 412, attached: ["Sticker | Crown (Foil)", "Charm | Lil' Ava"] });
+  eq(namePhases([], items).items.map((i) => [i.name, i.count]), [[kd("Ruby"), 2], [kd("Phase 3"), 1], [KD, 1], ["AK-47 | Redline (Field-Tested)", 1]]);
+  // Mit dem ersten Byte verrechnet: Feld 3 und 4 als Zahlen, 415 ist 9f 03.
+  const bytes = [0x18, 0x07, 0x20, 0x9f, 0x03, 0x28, 0x01, 1, 2, 3, 4];
+  eq([certificatePaint(["5a", ...bytes.map((b) => (b ^ 0x5a).toString(16).padStart(2, "0"))].join("")), certificatePaint("kein Zertifikat"), certificatePaint("")], [415, null, null]);
+});
+
+const deal = (kind, day, source, more = {}) => ({ kind, name: KD, time: day * DAY, date: new Date(day * DAY), source, cents: 100, currency: "EUR", eur: 100, ...more });
+/** Verlauf aus [Tag, Text, Änderung], älteste zuerst angegeben. */
+const past = (stock, ...events) => ({ events: events.map(([day, about, ...items]) => ({ time: day * DAY, about, items: items.map((i) => (Array.isArray(i) ? { name: i[0], change: i[1] } : { name: KD, change: i })) })).reverse(),
+  looks: { [KD]: { icon: "alt", color: "eb4b4b", sellable: true } }, older: null, stock: { at: 1000 * DAY, items: stock } });
+const TRADE = "You traded with •", MARKET = "You purchased an item on the Community Market";
+const names = (list) => list.map((one) => one.name);
+const mapCounts = (list) => Object.fromEntries(list.map((one) => [one.name, one.count]));
+/** Wie `rebuild` in dashboard.js. */
+function phased(entries, items, history) {
+  const known = namePhases(entries, items);
+  return guessPhases(known.entries, known.items, history);
+}
+
+await test("Unsicherer Gewinn: eine erschlossene Phase ist erkennbar und wird kein Bestwert", () => {
+  const day = today() - 40;
+  const buy = (name, eur, more = {}) => ({ ...deal("purchase", day, "market"), name, eur, ...more });
+  const entries = [buy(kd("Ruby"), 88000, { guessed: true }), buy(kd("Phase 2"), 20000), buy(AK, 1000), buy("AWP | Asiimov (Field-Tested)", 9000), buy(KD, 100)];
+  const items = [{ name: kd("Ruby"), count: 1 }, { name: kd("Phase 2"), count: 1 }, { name: AK, count: 1 }, { name: "AWP | Asiimov (Field-Tested)", count: 1 }, { name: KD, count: 1 }];
+  const cents = { [kd("Ruby")]: 900000, [kd("Phase 2")]: 21000, [AK]: 1500, "AWP | Asiimov (Field-Tested)": 8000, [KD]: 5 };
+  const prices = Object.fromEntries(Object.entries(cents).map(([name, price]) => [name, { d: [today()], c: [price] }]));
+  const skins = buildSkins(entries, items);
+  const lotOf = (name, list = skins) => list.find((s) => s.name === name).lots[0];
+  const unsure = (name, list, series = prices[name]) => gainToday(lotOf(name, list), series).unsure;
+  eq([unsure(kd("Ruby")), unsure(kd("Phase 2")), unsure(AK), unsure(KD)], [true, false, false, true]);
+  // Auch ein Preis für alle Phasen und ein Stück mit vermuteter Phase machen das Ergebnis unsicher.
+  eq([unsure(kd("Phase 2"), skins, { ...prices[kd("Phase 2")], general: true }), isPriceUnsure(lotOf(AK).skin, prices[AK]), gainToday(lotOf(AK), undefined)], [true, false, null]);
+  eq(unsure(kd("Phase 2"), buildSkins(entries, items.map((i) => ({ ...i, guessed: i.name === kd("Phase 2") })))), true);
+  const review = reviewYear({ entries, cash: [], skins, crafts: [], prices, priceNow: (name) => cents[name] ?? null, year: entries[0].date.getFullYear() });
+  eq([review.best.skin.name, review.worst.skin.name, review.unsure], [kd("Phase 2"), "AWP | Asiimov (Field-Tested)", 2]);
+  // Ein einzelner Kauf und Verkauf ohne genannte Phase gehören sicher zusammen, bei zweien nicht mehr.
+  const sale = { ...deal("sale", day + 9, "market"), name: KD, eur: 300 };
+  const sold = (...list) => buildSkins(list, []).find((s) => s.name === KD).lots.find((l) => l.status === "sold");
+  eq([gainToday(sold(buy(KD, 100), sale)).unsure, gainToday(sold(buy(KD, 100), buy(KD, 900), sale)).unsure], [false, true]);
+});
+await test("Doppler-Phasen: Kauf, Bestand und Verkauf gehören zusammen", () => {
+  const items = [{ name: KD, paint: 420, icon: "p3", count: 1 }];
+  const history = past(items, [10, TRADE, 1], [17, "Traded", 1], [20, MARKET, 1], [30, TRADE, -1]);
+  const entries = [deal("purchase", 9, "csfloat", { paint: 415, icon: "ruby" }), deal("purchase", 20, "market", { icon: "p3" }), deal("sale", 29, "csfloat", { paint: 415, icon: "ruby" })];
+  const got = phased(entries, items, history);
+  eq(names(got.entries), [kd("Ruby"), kd("Phase 3"), kd("Ruby")]);
+  eq([mapCounts(got.items), got.entries.some((e) => e.guessed), [...got.history.unsure]], [{ [kd("Phase 3")]: 1 }, false, []]);
+  // Der doppelte Eintrag am Ende des Handelsschutzes heißt wie der Trade und zählt weiter nicht.
+  eq(got.history.events.map((e) => names(e.items)), [[kd("Ruby")], [kd("Phase 3")], [kd("Ruby")], [kd("Ruby")]]);
+  eq(realEvents(got.history.events).events.map((e) => e.items.length), [1, 1, 0, 1]);
+  eq(Object.keys(got.history.looks).sort(), [kd("Phase 3"), kd("Ruby")]);
+  const skins = buildSkins(got.entries, got.items, {}, {}, got.history);
+  eq(skins.map((s) => [s.name, s.icon, s.lots.map((l) => [l.status, l.count])]), [[kd("Phase 3"), "p3", [["owned", 1]]], [kd("Ruby"), "ruby", [["sold", 1]]]]);
+  const old = buildPast(got.history, {}, skins);
+  eq([15, 25, 35].map((day) => [...stockOn([day], old.counts, old.events)[0].stock.keys()].sort()), [[kd("Ruby")], [kd("Phase 3"), kd("Ruby")], [kd("Phase 3")]]);
+});
+await test("Doppler-Phasen: was sich nur erschließen lässt, ist gekennzeichnet", () => {
+  // Zwei Kisteninhalte, zwei Phasen im Bestand: Welcher zuerst kam, weiß niemand.
+  const items = [{ name: KD, paint: 415, icon: "r", count: 1 }, { name: KD, paint: 420, icon: "p", count: 1 }];
+  const history = past(items, [10, "Unlocked a container", 1, ["Chroma Case", -1]], [20, "Unlocked a container", 1, ["Chroma Case", -1]]);
+  const got = phased([], items, history);
+  eq(got.history.unsure.size, 2);
+  const skins = buildSkins(got.entries, got.items, {}, {}, got.history);
+  eq(skins.filter((s) => hasPhase(s.name)).map((s) => [s.owned, s.lots.length, s.got.map((p) => p.kind)]), [[1, 1, ["unclear"]], [1, 1, ["unclear"]]]);
+  // Bei den Kisten steht dann keine Phase, sonst zählte vielleicht ein Ruby als Inhalt der falschen.
+  eq(traceCrafts(got.history, skins, []).map((c) => names(c.results)), [[KD], [KD]]);
+  // Mit nur einer Kiste ist es eindeutig.
+  const one = phased([], [items[0]], past([items[0]], [10, "Unlocked a container", 1, ["Chroma Case", -1]]));
+  eq(traceCrafts(one.history, buildSkins([], one.items, {}, {}, one.history), []).map((c) => names(c.results)), [[kd("Ruby")]]);
+  // Zwei Marktkäufe ohne passendes Bild sind geraten, das Bild einer anderen Phase schließt sie aus.
+  const long = (end) => `${"x".repeat(30)}${end}`;
+  const buy = (day, icon) => deal("purchase", day, "market", { icon });
+  const two = [{ name: KD, paint: 415, icon: long("r"), count: 1 }, { name: KD, paint: 420, icon: long("p"), count: 1 }];
+  eq(phased([buy(1, "alt1"), buy(2, "alt2")], two, null).entries.map((e) => Boolean(e.guessed)), [true, true]);
+  eq(phased([buy(1, long("p")), buy(2, long("r"))], two, null).entries.map((e) => [e.name, Boolean(e.guessed)]), [[kd("Phase 3"), false], [kd("Ruby"), false]]);
+});
+await test("Doppler-Phasen: Unbekanntes und alte Daten bleiben ohne Phase", () => {
+  const plain = [{ name: KD, icon: "p", count: 2 }];
+  const history = past(plain, [10, TRADE, 1], [20, TRADE, 1]);
+  const old = phased([deal("purchase", 9, "csfloat")], plain, history);
+  eq([names(old.entries), mapCounts(old.items), old.history === history], [[KD], { [KD]: 2 }, true]);
+  // Eine Lackierung, die es bei Dopplern noch nicht gab, bekommt nie die Phase eines anderen Stücks.
+  const got = phased([deal("purchase", 9, "csfloat", { paint: 415 }), deal("purchase", 19, "csfloat", { paint: 999 })], [{ name: KD, paint: 999, icon: "neu", count: 1 }], null);
+  eq([names(got.entries), mapCounts(got.items)], [[kd("Ruby"), KD], { [KD]: 1 }]);
+  // Inventar noch im alten Format, der Kauf nennt die Phase schon. Jedes Stück zählt weiter einmal.
+  const mixed = phased([deal("purchase", 9, "csfloat", { paint: 415 })], plain, history);
+  eq([mapCounts(mixed.items), mapCounts(mixed.history.stock.items)], [{ [KD]: 1, [kd("Ruby")]: 1 }, { [KD]: 1, [kd("Ruby")]: 1 }]);
+  const skins = buildSkins(mixed.entries, mixed.items, {}, {}, mixed.history);
+  eq(skins.reduce((n, s) => n + s.owned, 0), 2);
+  eq([phased([], null, null).items, phased([], [], undefined).entries], [null, []]);
+});
+await test("Doppler-Phasen: Zufällige Verläufe zählen jedes Stück genau einmal", () => {
+  let seed = 11;
+  const random = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  const paints = [415, 418, 419, 420];
+  for (let round = 0; round < 300; round++) {
+    const held = [], events = [], entries = [];
+    for (let day = 1; day < 16; day += 1 + random(3)) {
+      if (held.length && random(3) === 0) {
+        const paint = held.splice(random(held.length), 1)[0];
+        const market = random(2);
+        entries.push(deal("sale", day, market ? "market" : "csfloat", market ? {} : { paint }));
+        events.push([day, market ? "You sold an item on the Community Market" : TRADE, -1]);
+      } else {
+        const paint = paints[random(4)], way = random(3);
+        held.push(paint);
+        if (way < 2) entries.push(deal("purchase", day, way ? "market" : "csfloat", way ? {} : { paint }));
+        events.push([day, [TRADE, MARKET, "Unlocked a container"][way], 1]);
+        if (!way) events.push([day + 7.5, "Traded", 1]);
+      }
+    }
+    events.sort((a, b) => a[0] - b[0]);
+    const items = paints.map((paint) => ({ name: KD, paint, icon: `i${paint}`, count: held.filter((p) => p === paint).length })).filter((i) => i.count);
+    const history = past(items, ...events);
+    const got = phased(entries, items, history);
+    const sum = (list) => list.reduce((n, i) => n + i.count, 0);
+    eq([sum(got.items), got.entries.length], [held.length, entries.length]);
+    // Was feststeht, bleibt, und an jedem Tag sind es so viele Stücke wie ohne Phasen.
+    entries.forEach((e, i) => e.paint && eq(got.entries[i].name, withPhase(KD, e.paint)));
+    const total = (h, list, bought) => {
+      const p = buildPast(h, {}, buildSkins(bought, list, {}, {}, h));
+      return p && stockOn([5, 8, 12, 30], p.counts, p.events).map(({ stock }) => [...stock.values()].reduce((a, b) => a + b, 0));
+    };
+    const bare = [{ name: KD, count: held.length }].filter((i) => i.count);
+    eq([round, total(got.history, got.items, got.entries)], [round, total({ ...history, stock: { ...history.stock, items: bare } }, bare, entries)]);
+  }
+});
+await test("Doppler-Phasen: Angebote aller Phasen nur, wenn es Doppler gibt", async () => {
+  const urls = [];
+  const fetchFn = async (url) => {
+    urls.push(url);
+    if (/doppler/.test(url)) return json({ data: [{ market_hash_name: KD, paint_index: 415, min_price: 900 }, { market_hash_name: "★ Bayonet | Doppler (Factory New)", paint_index: 415, min_price: 700 }] });
+    if (/price-list/.test(url)) return json([{ market_hash_name: KD, min_price: 300 }, { market_hash_name: "A", min_price: 5 }]);
+    return json({}, 500);
+  };
+  const load = (names, previous = null) => syncInventory(previous, names, { fetchFn, pauseMs: 0 });
+  eq((await load(["A"])).floatPrices, { A: 5 });
+  eq(urls.some((url) => /doppler/.test(url)), false);
+  // Ein eigener Eintrag mit Phase fragt nach demselben Messer.
+  eq((await load([kd("Ruby"), "A"])).floatPrices, { [KD]: 300, A: 5, [kd("Ruby")]: 900 });
+  const broken = await syncInventory({ items: [], floatPrices: { [KD]: 1, [kd("Ruby")]: 2 } }, [KD], { fetchFn: async (url) => (/price-list$/.test(url) ? fetchFn(url) : json({}, 500)), pauseMs: 0 });
+  eq(broken.floatPrices, { [KD]: 300, [kd("Ruby")]: 2 });
+});
+await test("Sicherung: Phase, Float und Sticker kommen mit, Unsinn nicht", () => {
+  const data = (piece, item = {}) => packBackup({ ledger: { csfloat: { entries: [{ name: KD, kind: "purchase", paint: 415, float: 0.01, icon: "x" }] } },
+    inventory: { items: [{ name: KD, count: 1, paint: 415, pieces: [piece], ...item }], floatPrices: { [kd("Ruby")]: 5 } } }, {}, 5);
+  eq(parseBackup(data({ float: 0.1, pattern: 3, attached: ["Sticker | A"] }), 5).data.inventory.items[0].pieces[0].attached, ["Sticker | A"]);
+  for (const bad of [data({ attached: "x" }), data({ float: "x" }), data({}, { pieces: {} })]) eq((() => { try { parseBackup(bad, 5); return "geladen"; } catch (e) { return e instanceof BackupError; } })(), true);
+});
+await test("Eigene Einträge: Phase im Namen", () => {
+  const known = [KD, "AK-47 | Redline (Field-Tested)"].flatMap((name) => [name, ...phaseNames(name)]);
+  eq(nameFinder(known)("karambit doppler ruby factory new"), kd("Ruby"));
+  eq(bestNames(known, searcher("karambit ruby"), "karambit ruby"), [kd("Ruby")]);
+  const mine = { name: kd("Ruby"), kind: "purchase", currency: "EUR", cents: 100, count: 1 };
+  eq([sameDeal(mine, 9 * DAY, [deal("purchase", 9, "market")]), sameDeal(mine, 9 * DAY, [deal("purchase", 9, "market")], () => true)?.name], [null, KD]);
 });
 await test("Versionen: Programm überall gleich, Erweiterung nie neuer", () => eq([lock.version, lock.packages[""].version, compareVersions(manifest.version, program.version) <= 0], [program.version, program.version, true]));
 

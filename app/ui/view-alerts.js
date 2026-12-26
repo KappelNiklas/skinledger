@@ -1,6 +1,8 @@
-/** Preisalarme: Felder im Skin, Übersicht in den Einstellungen und die stündliche Prüfung. */
+/** Preisalarme und große Sprünge: Felder im Skin, Übersicht in den Einstellungen und die stündliche Prüfung. */
 import { SIDES, checkAlerts, cleanList, describeHits, findAlert, latestRate, parsePrice, rearmAt, removeAlert, setAlert } from "./alerts.js";
+import { JUMPS, LEAST, checkJumps, cleanJumps, describeJumps, noJumps, percent, recentJumps } from "./jumps.js";
 import { SALE_FEE } from "./lib/csfloat.js";
+import { hasPhase, lacksPhase } from "./lib/phases.js";
 import { $, el, eur, formatDay, shareText } from "./lib/ui.js";
 import { store } from "./store.js";
 
@@ -13,7 +15,7 @@ const RATE_DAYS = 6;
 const RATE_DAYS_MOST = 30;
 
 /** So gespeichert. Angebote in US-Cent und Kurse sind die der letzten Prüfung. */
-const saved = { list: [], background: true, told: false, checkedAt: null, offers: {}, rates: {} };
+const saved = { list: [], background: true, told: false, checkedAt: null, offers: {}, rates: {}, jumps: noJumps() };
 let state;
 let options;
 /** Skin, der gerade im Fenster steht. */
@@ -24,6 +26,9 @@ let timer = 0;
 
 const save = () => store.set({ alerts: { ...saved } });
 const rateNow = () => latestRate(state.rates, saved.rates);
+/** Gibt es etwas zu prüfen? Daran hängen auch der Betrieb im Hintergrund und der Start mit Windows. */
+const isActive = () => saved.list.length > 0 || saved.jumps.share > 0;
+const owned = () => (state.items ?? []).filter((item) => item.count > 0).map((item) => item.name);
 const isOld = (rate, days) => !rate || Date.now() - Date.parse(rate.day) > days * DAY;
 const forms = () => document.querySelectorAll("#skin-alerts form");
 
@@ -46,14 +51,20 @@ function timeText(at) {
 function report(hits, just) {
   // Wer den Alarm gerade erst setzt, liest im Fenster, dass er schon erreicht ist.
   const news = hits.filter((hit) => !(just && $("skin").open && current === hit.name && just.name === hit.name && just.side === hit.side));
-  if (news.length) native.notify(describeHits(news, eur));
+  if (!news.length) return;
+  const note = describeHits(news, eur);
+  const doppler = news.some((hit) => lacksPhase(hit.name)) ? "\nDoppler ohne Phase im Namen: Preis der günstigsten Phase." : "";
+  native.notify({ ...note, body: note.body + doppler });
 }
 
 async function runCheck(fresh, just) {
   clearTimeout(timer);
-  if (!saved.list.length) return;
+  if (!isActive()) return;
+  // Wer die Sprünge währenddessen einschaltet, ist bei der nächsten Prüfung dabei.
+  // Doppler zählen bei Sprüngen nicht mit, siehe jumps.js. Ihre Phasen kosteten nur einen weiteren Abruf.
+  const mine = saved.jumps.share ? owned().filter((name) => !hasPhase(name)) : [];
   try {
-    const result = await native.offers([...new Set(saved.list.map((a) => a.name))], fresh);
+    const result = await native.offers([...new Set([...saved.list.map((a) => a.name), ...mine])], fresh);
     if (isOld(rateNow(), RATE_DAYS)) saved.rates = (await native.rates()) ?? saved.rates;
     const rate = rateNow();
     if (!result || isOld(rate, RATE_DAYS_MOST)) {
@@ -63,10 +74,19 @@ async function runCheck(fresh, just) {
     failed = 0;
     const prices = Object.fromEntries(Object.entries(result.offers).map(([name, usd]) => [name, Math.round(usd / rate.value)]));
     const { list, hits } = checkAlerts(saved.list, prices);
-    Object.assign(saved, { list, offers: result.offers, checkedAt: result.at });
+    const watched = new Set(list.map((a) => a.name));
+    Object.assign(saved, { list, offers: Object.fromEntries(Object.entries(result.offers).filter(([name]) => watched.has(name))), checkedAt: result.at });
+    let jumped = [];
+    // Ohne geladenes Inventar bleibt der Stand, wie er war.
+    if (saved.jumps.share && mine.length) {
+      const checked = checkJumps(saved.jumps, { owned: mine, prices: result.offers, rate: rate.value, now: result.at, alerted: hits.map((hit) => hit.name) });
+      saved.jumps = checked.jumps;
+      jumped = checked.hits;
+    }
     // Erst speichern: Nach einem Absturz soll dieselbe Meldung nicht noch einmal kommen.
     await save();
     report(hits, just);
+    if (jumped.length) native.notify(describeJumps(jumped, (usd) => eur(usd / rate.value)));
   } finally {
     // Nach einem Fehlschlag in 1, 2, 4 … Minuten wieder, höchstens nach einer Stunde.
     timer = setTimeout(check, failed ? Math.min(HOUR, MINUTE * 2 ** (failed - 1)) : HOUR);
@@ -80,7 +100,7 @@ function check({ fresh = false, just = null } = {}) {
   return checking;
 }
 
-const reportBackground = () => native.background(saved.background && saved.list.length > 0, saved.checkedAt);
+const reportBackground = () => native.background(saved.background && isActive(), saved.checkedAt);
 
 // ---------- Anzeige
 
@@ -105,7 +125,7 @@ function noteText(alert) {
 function renderForms() {
   if (current === null) return;
   const offer = offerNow(current);
-  const text = offer ? `Günstigstes Angebot: ${eur(offer.price)}` : "Gerade ist kein Angebot bekannt.";
+  const text = offer ? `Günstigstes Angebot${lacksPhase(current) ? " aller Phasen" : ""}: ${eur(offer.price)}` : "Gerade ist kein Angebot bekannt.";
   $("alert-offer").textContent = text + (offer?.at && Date.now() - offer.at > DAY ? ` (Stand ${formatDay(new Date(offer.at))})` : "");
   for (const form of forms()) {
     const alert = findAlert(saved.list, current, form.dataset.side);
@@ -138,15 +158,33 @@ export function showAlerts(name) {
   renderForms();
 }
 
+function skinLink(name) {
+  const link = el("button", { type: "button", className: "link", textContent: name });
+  link.addEventListener("click", () => {
+    $("settings").close();
+    options.openSkin(name);
+  });
+  return link;
+}
+
+function renderJumps() {
+  const { share, items } = saved.jumps;
+  const rate = rateNow();
+  const rows = rate ? recentJumps(saved.jumps, Date.now()) : [];
+  $("jump-share").value = share;
+  $("jump-list").replaceChildren(...rows.map((jump) => el("li", {}, el("div", {}, skinLink(jump.name),
+    el("small", { textContent: `${percent(jump)} % ${jump.side === "up" ? "gestiegen" : "gefallen"}: ${eur(jump.to / rate.value)} statt ${eur(jump.from / rate.value)}, ${timeText(jump.at)}` })))));
+  $("jump-list").hidden = !rows.length;
+  $("jump-note").hidden = !share;
+  $("jump-note").textContent = !owned().length ? "Dafür fehlt noch dein Inventar. Klicke auf „Aktualisieren“."
+    : rows.length ? "In den letzten 7 Tagen gemeldet:"
+    : Object.keys(items).length ? "In den letzten 7 Tagen gab es keinen großen Sprung." : "Die Preise werden ab jetzt gesammelt. Die erste Meldung kommt frühestens morgen.";
+}
+
 function renderOverview() {
   const { list } = saved;
   $("alert-list").replaceChildren(...[...list].sort((a, b) => a.name.localeCompare(b.name, "de") || b.side.localeCompare(a.side)).map((alert) => {
     const offer = offerNow(alert.name);
-    const open = el("button", { type: "button", className: "link", textContent: alert.name });
-    open.addEventListener("click", () => {
-      $("settings").close();
-      options.openSkin(alert.name);
-    });
     const remove = el("button", { type: "button", className: "quiet", textContent: "Entfernen", ariaLabel: `Preisalarm ${goalText(alert)} für ${alert.name} entfernen` });
     remove.addEventListener("click", () => {
       drop(alert.name, alert.side);
@@ -154,12 +192,17 @@ function renderOverview() {
       ($("alert-list").querySelector(".quiet") ?? $("background")).focus();
     });
     const now = offer ? `, jetzt ${eur(offer.price)}` : ", gerade kein Angebot bekannt";
-    return el("li", {}, el("div", {}, open, el("small", { textContent: `${goalText(alert)}${now}${alert.armed ? "" : ", schon erreicht"}` })), remove);
+    return el("li", {}, el("div", {}, skinLink(alert.name), el("small", { textContent: `${goalText(alert)}${now}${lacksPhase(alert.name) ? " (günstigste Phase)" : ""}${alert.armed ? "" : ", schon erreicht"}` })), remove);
   }));
-  $("alert-list").hidden = $("alert-check").hidden = !list.length;
+  $("alert-list").hidden = !list.length;
+  $("alert-check").hidden = !isActive();
   const last = saved.checkedAt ? `Zuletzt geprüft: ${timeText(saved.checkedAt)}.` : "Noch nicht geprüft.";
-  $("alert-checked").textContent = !list.length ? "Du hast noch keinen Preisalarm. Öffne einen Skin, dort legst du einen an."
-    : failed ? `${last} Der letzte Versuch hat nicht geklappt, der nächste kommt von selbst.` : last;
+  $("alert-checked").textContent = [
+    list.length ? "" : "Du hast noch keinen Preisalarm. Öffne einen Skin, dort legst du einen an.",
+    isActive() ? last : "",
+    isActive() && failed ? "Der letzte Versuch hat nicht geklappt, der nächste kommt von selbst." : "",
+  ].filter(Boolean).join(" ");
+  renderJumps();
   $("background").checked = saved.background;
 }
 
@@ -205,6 +248,7 @@ export async function initAlerts(shared, stored, hooks) {
   options = hooks;
   for (const key of Object.keys(saved)) saved[key] = stored?.[key] ?? saved[key];
   saved.list = cleanList(saved.list);
+  saved.jumps = cleanJumps(saved.jumps);
   $("alert-hint").textContent = `Verglichen wird mit dem günstigsten Angebot auf CSFloat. Ein Verkauf bringt etwas weniger, davon gehen ${shareText(SALE_FEE)} Gebühr ab.`;
   for (const form of forms()) {
     form.addEventListener("submit", (event) => {
@@ -224,6 +268,15 @@ export async function initAlerts(shared, stored, hooks) {
     await check({ fresh: true });
     $("alert-check").disabled = false;
   });
+  $("jump-hint").textContent = `Für Artikel in deinem Bestand ab ${eur(LEAST)}, verglichen mit dem günstigsten Angebot vor einer Woche. Gemeldet wird, wenn die nächste Prüfung den Sprung bestätigt, je Artikel und Richtung einmal pro Woche. Doppler sind nicht dabei.`;
+  $("jump-share").addEventListener("change", () => {
+    const share = Number($("jump-share").value);
+    // Ein- und Ausschalten beginnt von vorn, sonst käme eine Meldung aus altem Stand.
+    saved.jumps = share && saved.jumps.share ? { ...saved.jumps, share } : noJumps(share);
+    refresh();
+    save().catch(console.error);
+    if (share) check();
+  });
   $("background").addEventListener("change", () => {
     saved.background = $("background").checked;
     reportBackground();
@@ -232,10 +285,11 @@ export async function initAlerts(shared, stored, hooks) {
 
   native.onCheck((fresh) => check({ fresh }));
   native.onOpen((name) => {
-    if (name) return options.openSkin(name);
+    if (name && name !== JUMPS) return options.openSkin(name);
     // Mehrere auf einmal: Die Übersicht nennt alle.
-    if ($("settings").open) return $("alerts").scrollIntoView();
-    $("settings").addEventListener("toggle", () => $("alerts").scrollIntoView(), { once: true });
+    const place = $(name === JUMPS ? "jumps" : "alerts");
+    if ($("settings").open) return place.scrollIntoView();
+    $("settings").addEventListener("toggle", () => place.scrollIntoView(), { once: true });
     $("open-settings").click();
   });
   native.onHidden((hidden) => {
@@ -243,7 +297,7 @@ export async function initAlerts(shared, stored, hooks) {
     if (!hidden || saved.told) return;
     saved.told = true;
     save().catch(console.error);
-    native.notify({ title: "SkinLedger läuft weiter", body: "Es prüft deine Preisalarme. Du findest es unten rechts neben der Uhr.", open: "" });
+    native.notify({ title: "SkinLedger läuft weiter", body: "Es prüft weiter die Preise. Du findest es unten rechts neben der Uhr.", open: "" });
   });
   if (await native.hidden()) options.onHidden(true);
   refresh();

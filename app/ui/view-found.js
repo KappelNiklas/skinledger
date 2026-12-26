@@ -1,5 +1,5 @@
 import { itemCard, gainText, searchText, showCards, showNothing, showText } from "./lib/cards.js";
-import { gainOf } from "./lib/portfolio.js";
+import { gainToday } from "./lib/portfolio.js";
 import { priceAt, today } from "./lib/prices.js";
 import { $, el, eur, num, radioGroup, showTooltip } from "./lib/ui.js";
 import { bindDay, dayText, pastCard, pastDay, pastItems, showDayField } from "./view-past.js";
@@ -18,14 +18,15 @@ function todayItems() {
 }
 
 function todayCard({ name, icon, color, count, now }) {
-  const price = (factor) => (now !== null ? eur(Math.round(now) * factor) : state.rawPrices[name] ? "kein Preis" : "lädt …");
+  const price = (factor) => (now !== null ? eur(Math.round(now) * factor) : state.hasHistory(name) ? "kein Preis" : "lädt …");
   // Beim Aktualisieren ist das Inventar kurz neuer als die daraus gebauten Skins.
   const lot = state.skins.find((s) => s.name === name)?.lots[0];
+  const gain = lot ? gainToday(lot, state.prices[name]) : null;
   return itemCard({
     name, icon, color, count, onOpen: () => openSkin(name),
     pairs: [["Pro Stück", price(1)], ["Gesamt", price(count)]],
-    change: [lot?.paid ?? null, now],
-    footer: now === null ? el("span", { className: "gain flat", textContent: "\u00a0" }) : gainText(lot ? gainOf(lot, now) : null, { note: count > 1 ? " pro Stück" : "" }),
+    change: [gain?.unsure ? null : lot?.paid ?? null, now],
+    footer: now === null ? el("span", { className: "gain flat", textContent: "\u00a0" }) : gainText(gain, { note: count > 1 ? " pro Stück" : "" }),
   });
 }
 
