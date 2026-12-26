@@ -42,7 +42,7 @@ Der Datentest (`test.html`, im Browser hinter dem SkinLedger-Symbol) zeigt, was 
 
 Gibt es eine neue Version, erscheint neben „Einstellungen“ ein kleines Download-Symbol. Ein Klick lädt sie, danach installiert SkinLedger sie ohne Fragen und startet selbst neu. Werden gerade Daten geladen oder ist ein Fenster wie die Einstellungen offen, wartet der Neustart so lange. Wer das Programm vorher beendet, bekommt die neue Version dabei. Das klappt ab Version 1.4.0, auf die muss man noch einmal mit dem Installer wechseln.
 
-Nachgesehen wird kurz nach dem Start und dann alle sechs Stunden. Dabei fragt SkinLedger nur bei GitHub nach der neuesten Version. GitHub sieht wie bei jedem Aufruf die IP-Adresse und beim Laden auch, von welcher Version aus aktualisiert wird. Eine Anmeldung braucht es nicht. Daten, CSFloat-Key oder eine Gerätekennung gehen nicht mit. Geladen wird erst nach dem Klick, geprüft wird die Datei mit der Prüfsumme (SHA-512) aus derselben Veröffentlichung. Der Installer ist nicht signiert: Wer Zugriff auf das Repo mit den Veröffentlichungen hat, kann also allen eine neue Version schicken.
+Nachgesehen wird kurz nach dem Start und dann alle sechs Stunden. Dabei fragt SkinLedger nur bei GitHub nach der neuesten Version. GitHub sieht wie bei jedem Aufruf die IP-Adresse und beim Laden auch, von welcher Version aus aktualisiert wird. Eine Anmeldung braucht es nicht. Daten, CSFloat-Key oder eine Gerätekennung gehen nicht mit. Geladen wird erst nach dem Klick, geprüft wird die Datei mit der Prüfsumme (SHA-512) aus derselben Veröffentlichung. Der Installer ist nicht signiert: Wer Schreibzugriff auf dieses Repo hat, kann also allen eine neue Version schicken.
 
 Ein Update ersetzt auch den Ordner der Erweiterung, der Browser benutzt aber bis zum Neuladen die alte. SkinLedger vergleicht deshalb bei jeder Verbindung die Versionen (`extension-version.js`) und sagt, was zu tun ist:
 
@@ -56,7 +56,7 @@ Die Version des Programms steht in `package.json` und `package-lock.json`. Die E
 
 ### Neue Version veröffentlichen
 
-Die Installer liegen in einem eigenen öffentlichen Repo, `KappelNiklas/skinledger-releases`. So findet SkinLedger sie ohne Anmeldung, egal ob der Quellcode öffentlich ist. Eingetragen ist es unter `publish` in `package.json`.
+Die Installer liegen bei den Veröffentlichungen dieses Repos. Es muss öffentlich bleiben, sonst findet SkinLedger sie ohne Anmeldung nicht. Eingetragen ist es unter `publish` in `package.json`.
 
 1. Bei Änderungen an `background.js`, `reader.js`, `popup.js` oder den Dateien zum Laden der Quellen die Version in `extension/manifest.json` erhöhen. Alles committen.
 2. `npm run release -- 1.4.0` trägt die Version ein, lässt die Tests laufen, baut und veröffentlicht. Ohne Zahl gilt die Version aus `package.json`. Danach die neue Version committen.
@@ -69,7 +69,7 @@ Hochgeladen wird in einen Entwurf, erst wenn alles da ist, wird er veröffentlic
 | `--uncommitted` | auch mit Änderungen, die nicht committet sind |
 | `--new-token` | nur das Token neu eintragen |
 
-Beim ersten Mal fragt das Skript nach einem Token von GitHub: ein „Fine-grained token“ nur für `skinledger-releases`, bei den Rechten „Contents“ auf „Read and write“. Windows speichert es verschlüsselt unter `%APPDATA%\skinledger-release`, stattdessen geht auch die Umgebungsvariable `SKINLEDGER_RELEASE_TOKEN`. Es gehört nie ins Programm, denn wer es hat, kann neue Versionen schicken.
+Beim ersten Mal fragt das Skript nach einem Token von GitHub: ein „Fine-grained token“ nur für `skinledger`, bei den Rechten „Contents“ auf „Read and write“. Windows speichert es verschlüsselt unter `%APPDATA%\skinledger-release`, stattdessen geht auch die Umgebungsvariable `SKINLEDGER_RELEASE_TOKEN`. Es gehört nie ins Programm, denn wer es hat, kann neue Versionen schicken.
 
 Der Build packt am Stück (`differentialPackage: false`), das spart rund 10 MB. Dafür lädt jedes Update die ganzen rund 100 MB. Dateien einer Veröffentlichung nicht austauschen, sondern eine neue Version machen.
 

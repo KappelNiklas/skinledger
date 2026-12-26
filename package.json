@@ -44,7 +44,7 @@
     "publish": {
       "provider": "github",
       "owner": "KappelNiklas",
-      "repo": "skinledger-releases"
+      "repo": "skinledger"
     }
   },
   "dependencies": {
