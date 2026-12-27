@@ -1,7 +1,7 @@
 {
   "name": "skinledger",
   "productName": "SkinLedger",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Zeigt deine CS-Ausgaben bei Steam und CSFloat.",
   "author": "KappelNiklas",
   "private": true,
