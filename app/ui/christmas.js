@@ -1,3 +1,4 @@
+import { t } from "./lib/i18n.js";
 import { $ } from "./lib/ui.js";
 import { isChristmas, read, setChristmas } from "./theme.js";
 
@@ -100,7 +101,7 @@ function update() {
   $("christmas-calm").hidden = !on || !calm.matches;
   $("accent").disabled = on;
   $("music").hidden = !on;
-  const text = wantsMusic() ? "Musik ausschalten" : "Musik einschalten";
+  const text = wantsMusic() ? t`Musik ausschalten` : t`Musik einschalten`;
   $("music").title = text;
   $("music").ariaLabel = text;
   $("music").classList.toggle("off", !wantsMusic());

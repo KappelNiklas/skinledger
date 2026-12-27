@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { HEAD, SourceError, deepFind, fingerprint, knownFrom, request, sleep, toDate } from "./util.js";
 
 const ENDPOINT = "https://steamcommunity.com/market/actions";
@@ -17,20 +18,20 @@ async function query(name, args, { signal, fetchFn } = {}) {
     signal,
   }, fetchFn);
   if (res.status === 401) {
-    throw new SourceError("Nicht bei Steam angemeldet. Öffne steamcommunity.com/market, melde dich an und versuche es dann erneut.");
+    throw new SourceError(t`Nicht bei Steam angemeldet. Öffne steamcommunity.com/market, melde dich an und versuche es dann erneut.`);
   }
   if (res.status === 429) {
-    throw new SourceError("Steam bremst gerade wegen zu vieler Anfragen. Warte einige Stunden und versuche es dann erneut.");
+    throw new SourceError(t`Steam bremst gerade wegen zu vieler Anfragen. Warte einige Stunden und versuche es dann erneut.`);
   }
-  if (!res.ok) throw new SourceError(`Steam-Markt antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`Steam-Markt antwortet mit Fehler ${res.status}.`);
   let body;
   try {
     body = await res.json();
   } catch {
-    throw new SourceError("Steam-Markt hat keine lesbaren Daten geliefert.");
+    throw new SourceError(t`Steam-Markt hat keine lesbaren Daten geliefert.`);
   }
   const code = body?.data?.eResult;
-  if (code !== undefined && code !== 1) throw new SourceError(`Steam-Markt meldet Code ${code}.`);
+  if (code !== undefined && code !== 1) throw new SourceError(t`Steam-Markt meldet Code ${code}.`);
   return body?.data ?? null;
 }
 
@@ -51,7 +52,7 @@ export async function loadMarketHistory({ signal, onProgress = () => {}, fetchFn
   try {
     for (;;) {
       const page = await query("QueryMyHistory", [start, PAGE_SIZE], { signal, fetchFn });
-      if (!Array.isArray(page?.rgItems)) throw new SourceError("Steam-Markt antwortet in einem unerwarteten Format.");
+      if (!Array.isArray(page?.rgItems)) throw new SourceError(t`Steam-Markt antwortet in einem unerwarteten Format.`);
       total = page.cTotal ?? total;
       const rows = page.rgItems;
       let added = 0;
@@ -106,7 +107,7 @@ export function normalizeMarketItem(raw) {
     isCs: appid === CS_APPID,
     icon: raw.description?.icon_url ?? null,
     color: rarityColor(raw.description),
-    name: raw.description?.market_hash_name ?? deepFind(raw, ["market_hash_name", "market_name", "name"]) ?? "(ohne Namen)",
+    name: raw.description?.market_hash_name ?? deepFind(raw, ["market_hash_name", "market_name", "name"]) ?? t`(ohne Namen)`,
     date: toDate(deepFind(raw, ["time_event", "time_sold", "rtSold", "time_created"])),
     kind,
     cents: Number.isFinite(cents) ? cents : null,

@@ -2,6 +2,7 @@
  * Nimmt an, was die Erweiterung von einer Webseite schickt, und macht daraus eine Tabelle für den Import. Die Seite ist fremd,
  * deshalb kommt nur durch, was genau so aussieht wie in page-rows.js beschrieben. Passt etwas nicht, gilt alles als ungültig.
  */
+import { t } from "./lib/i18n.js";
 import { KINDS, MOST_AMOUNTS, MOST_DAYS_OFF, MOST_ENTRIES, STATES } from "./lib/page-rows.js";
 import { guess } from "./import-rows.js";
 
@@ -27,7 +28,7 @@ const isPage = exactly({
 
 /** Hier ist kein Preis für einen einzelnen Artikel bekannt. Diese Zeilen zählen nie, auch nicht mit „Alles sind Käufe“. */
 const NO_DEAL = {
-  [KINDS.swap]: "Tausch, dabei ist kein Geld geflossen", [KINDS.other]: "Erstattung, Ein- oder Auszahlung", [KINDS.bundle]: "Ein Preis für mehrere Artikel. Trage sie einzeln ein",
+  [KINDS.swap]: t`Tausch, dabei ist kein Geld geflossen`, [KINDS.other]: t`Erstattung, Ein- oder Auszahlung`, [KINDS.bundle]: t`Ein Preis für mehrere Artikel. Trage sie einzeln ein`,
 };
 
 /** { host, table, map, missed, others, cut } oder null, wenn etwas nicht stimmt. */
@@ -35,11 +36,11 @@ export function readEntries(page) {
   if (!isPage(page) || page.entries.some((entry) => entry.amounts.length !== page.labels.length)) return null;
   const { host, entries, labels, missed, others, cut } = page;
   // „Betrag 1“ hieße für den Import schon, dass es der richtige ist.
-  const names = labels.map((label, i) => (labels.length === 1 ? "Betrag" : label || `Wert ${i + 1}`));
+  const names = labels.map((label, i) => (labels.length === 1 ? t`Betrag` : label || t`Wert ${i + 1}`));
   const counted = entries.some((e) => e.count);
-  const columns = [["Artikel", (e) => e.name], ["Datum", (e) => e.date], ...names.map((name, i) => [name, (e) => e.amounts[i]]), ["Gebühr", (e) => e.fee], ["Art", (e) => (NO_DEAL[e.kind] ? "" : e.kind)], ["Status", (e) => e.status], ["Anzahl", (e) => e.count || (counted ? "1" : "")]]
+  const columns = [[t`Artikel`, (e) => e.name], [t`Datum`, (e) => e.date], ...names.map((name, i) => [name, (e) => e.amounts[i]]), [t`Gebühr`, (e) => e.fee], [t`Art`, (e) => (NO_DEAL[e.kind] ? "" : e.kind)], [t`Status`, (e) => e.status], [t`Anzahl`, (e) => e.count || (counted ? "1" : "")]]
     // Leere Spalten wären nur unnötige Auswahl.
-    .filter(([name, read]) => name === "Datum" || entries.some(read));
+    .filter(([name, read]) => name === t`Datum` || entries.some(read));
   const rows = entries.map((e, i) => ({
     line: i + 1, cells: columns.map(([, read]) => read(e)), rough: e.rough, ...(NO_DEAL[e.kind] ? { noDeal: NO_DEAL[e.kind] } : {}),
     // Hängt nicht davon ab, welche Spalten die übrigen Zeilen der Seite brauchen.

@@ -32,7 +32,7 @@ Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig 
 
 **Hat es sich gelohnt?** Unten im Inventar steht, was dein eigenes Geld in Skins heute wert ist und was daraus geworden wäre, wenn es an denselben Tagen in einen Welt-ETF geflossen wäre, mit Verlauf. Siehe [Wie der Vergleich mit einem Welt-ETF rechnet](#wie-der-vergleich-mit-einem-welt-etf-rechnet).
 
-**Eigene Einträge**: Käufe und Verkäufe von anderen Seiten oder unter Freunden lassen sich unter „Ausgaben“ mit „Eintragen“ oder im Fenster eines Skins selbst eintragen, auch ändern und löschen. Das geht auch ohne Browser und schon beim ersten Start. Sie zählen überall mit wie eine eigene Quelle. Bei einem Doppler gehört die Phase in den Namen, zum Beispiel „★ Karambit | Doppler Ruby (Factory New)“, die Vorschläge nennen sie.
+**Eigene Einträge**: Käufe und Verkäufe von anderen Seiten oder unter Freunden lassen sich unter „Ausgaben“ mit „Eintragen“ oder im Fenster eines Skins selbst eintragen, auch ändern und löschen. Unter „Nicht mehr da“ hat jeder Skin, der per Trade oder ungeklärt wegging, dafür den Knopf „Verkauf eintragen“. Artikel und Tag stehen dann schon da, es fehlen nur Betrag und Ort. Das geht auch ohne Browser und schon beim ersten Start. Sie zählen überall mit wie eine eigene Quelle. Bei einem Doppler gehört die Phase in den Namen, zum Beispiel „★ Karambit | Doppler Ruby (Factory New)“, die Vorschläge nennen sie.
 
 **Datei einlesen**: Käufe und Verkäufe von anderen Marktplätzen lassen sich unter „Ausgaben“ aus einer CSV- oder JSON-Datei übernehmen. SkinLedger erkennt Spalten, Datum, Beträge und Währung, die Zuordnung lässt sich ändern. Vor dem Übernehmen zeigt eine Vorschau, was neu, schon vorhanden, übersprungen und fehlerhaft ist. Dieselbe Datei zählt nie doppelt, und ein ganzer Import lässt sich wieder entfernen.
 
@@ -48,7 +48,7 @@ Nachgesehen wird kurz nach dem Start und dann alle sechs Stunden. Dabei fragt Sk
 
 Ein Update ersetzt auch den Ordner der Erweiterung, der Browser benutzt aber bis zum Neuladen die alte. SkinLedger vergleicht deshalb bei jeder Verbindung die Versionen (`extension-version.js`) und sagt, was zu tun ist:
 
-- **Im Ordner liegt schon die neue:** auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil klicken.
+- **Im Ordner liegt schon die neue:** Die Erweiterung lädt sich beim nächsten Verbinden selbst neu (`reloadIfNew` in `reader.js`), je Version einmal. Bleibt der Browser trotzdem bei der alten, erscheint der Hinweis, auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil zu klicken.
 - **Der Browser benutzt einen anderen Ordner:** dort würde der Pfeil nur die alte Kopie neu laden. Stattdessen den Ordner des Programms mit „Entpackte Erweiterung laden“ wählen und die alte Erweiterung vorher nicht entfernen.
 - **Die Erweiterung ist neuer als das Programm:** das Programm aktualisieren.
 
@@ -88,6 +88,7 @@ Nur im Browser gelten die Anmeldungen bei Steam und CSFloat, deshalb liest weite
 | Teil | Aufgabe |
 |---|---|
 | `app/main.js`, `app/link.js` | Fenster, verschlüsselter CSFloat-Key, falls es einen gibt, Verbindung zur Erweiterung |
+| `app/language.js` | Datenordner und Sprache, wird zuerst geladen |
 | `app/background.js` | Preise für die Alarme, Meldungen, Symbol neben der Uhr, Start mit Windows |
 | `app/backup.js` | Ordner und Dateien der automatischen Sicherung |
 | `app/steam-price.js` | Preis am Steam-Markt für die Verkaufshilfe |
@@ -272,13 +273,21 @@ Steam nennt nur Zu- und Abgänge, keine früheren Bestände. SkinLedger rechnet 
 - Schlüssel kommen aus den Käufen im Steam-Shop. Fehlt der passende, gilt der Preis des zeitlich nächsten Schlüsselkaufs, ganz ohne Schlüsselkauf 2,35 €.
 - Das Ergebnis zählt mit dem Erlös, falls es verkauft wurde, sonst mit dem heutigen Preis. Fehlt ein Preis, zählt die ganze Öffnung nicht mit, die Seite nennt ihre Zahl.
 
+## Sprachen
+
+Deutsch, Englisch, Russisch und Polnisch. Beim ersten Start gilt die Sprache von Windows, sonst Englisch. Umgestellt wird in den Einstellungen, danach startet SkinLedger neu. Die Wahl steht in `language.txt` im Datenordner. Die Erweiterung übernimmt die Sprache des Programms beim nächsten Aktualisieren.
+
+Im Code steht jeder Text auf Deutsch und mit ``t`…` `` davor (`extension/lib/i18n.js`). Der deutsche Text ist der Schlüssel in `extension/lib/texts.js`, `{0}` steht für den ersten eingesetzten Wert. Wer einen Text ändert oder ergänzt, trägt dort `[Englisch, Russisch, Polnisch]` ein, sonst schlägt `npm test` fehl. Mehrzahl geht mit `plural`, die Formen stehen dann als Liste da: Englisch zwei, Russisch und Polnisch drei.
+
+Artikelnamen bleiben Englisch wie bei Steam. Der Datentest ist nur Deutsch.
+
 ## Tests
 
 `npm test` lässt sie in einem unsichtbaren Edge laufen, ohne Netz und ohne Konto. Im Browser geht es auch direkt mit `tests/index.html`, dann mit dem Schalter `--allow-file-access-from-files`.
 
 ## Schrift
 
-Barlow von The Barlow Project Authors, SIL Open Font License 1.1, siehe `extension/fonts/OFL.txt`.
+Barlow von The Barlow Project Authors, SIL Open Font License 1.1, siehe `extension/fonts/OFL.txt`. Kyrillische Buchstaben hat Barlow nicht, Russisch erscheint deshalb in Segoe UI von Windows.
 
 ## Musik
 

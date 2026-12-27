@@ -4,6 +4,7 @@
  */
 import { ADDRESS, BRIDGE } from "./lib/bridge.js";
 import { backgroundTask } from "./lib/background-task.js";
+import { useLanguage } from "./lib/i18n.js";
 import { folderVersion } from "./lib/install.js";
 import { syncHistory, syncInventory, syncRates, syncSource } from "./lib/ledger.js";
 import { loadPrice } from "./lib/prices.js";
@@ -27,7 +28,9 @@ const CALLS = {
 const socket = new WebSocket(`ws://${ADDRESS}/`);
 const send = (message) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
 
-async function run({ id, call, args, events }) {
+async function run({ id, call, args, events, language }) {
+  // Fehler kommen in der Sprache des Programms zurück, das Fenster der Erweiterung benutzt sie auch.
+  useLanguage(language);
   try {
     if (!Object.hasOwn(CALLS, call)) throw new Error(`Unbekannter Auftrag ${call}`);
     // Zwischenstände stehen immer im letzten Argument, den Optionen.
@@ -41,8 +44,28 @@ async function run({ id, call, args, events }) {
   }
 }
 
+const TRIED = "reloaded-for";
+/**
+ * Ein Update des Programms tauscht den Ordner der Erweiterung aus. Dann lädt sie sich hier selbst neu, true heißt:
+ * Diese Seite ist gleich weg. Je Version nur ein Versuch, sonst ginge es im Kreis, wenn der Browser bei der alten bleibt.
+ */
+async function reloadIfNew() {
+  const { version: running } = await backgroundTask("install");
+  const folder = await folderVersion();
+  if (!folder || folder === running) {
+    localStorage.removeItem(TRIED);
+    return false;
+  }
+  if (localStorage.getItem(TRIED) === folder) return false;
+  localStorage.setItem(TRIED, folder);
+  // Selbst darf diese Seite es nicht. Ein Hintergrunddienst vor 1.5.0 kennt den Auftrag nicht, dann erledigt es kurz ein eigener Tab.
+  await backgroundTask("reload").catch(() => window.open("reload.html"));
+  return true;
+}
+
 const opened = new Promise((resolve) => {
-  socket.addEventListener("open", () => {
+  socket.addEventListener("open", async () => {
+    if (await reloadIfNew().catch(console.error)) return;
     send({ hello: BRIDGE });
     resolve(true);
   });

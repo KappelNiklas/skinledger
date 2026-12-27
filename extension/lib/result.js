@@ -1,9 +1,10 @@
+import { t } from "./i18n.js";
 import { delta, el, eur, num, shareText } from "./ui.js";
 
 /** Wie das Ergebnis heißt: [mehr, weniger, gleich]. */
-export const GAIN = ["Gewinn", "Verlust", "Weder Gewinn noch Verlust"];
-export const PRICE = ["teurer", "günstiger", "Preis unverändert"];
-export const VALUE = ["mehr", "weniger", "Wert unverändert"];
+export const GAIN = [t`Gewinn`, t`Verlust`, t`Weder Gewinn noch Verlust`];
+export const PRICE = [t`teurer`, t`günstiger`, t`Preis unverändert`];
+export const VALUE = [t`mehr`, t`weniger`, t`Wert unverändert`];
 
 /** Das Ergebnis in Worten. „-15 %“ allein ließe sich auch als Gebühr lesen. */
 export function resultText(diff, ratio, [more, less, same] = GAIN) {
@@ -40,7 +41,7 @@ function rounded(part) {
  * note, none, words }, Beträge in Cent. Ohne `count` steht dort nur `none`.
  */
 export function resultRow(part, scale) {
-  const { title, count, cost, diff, value, valueLabel, note, none, words, costLabel = "Gekauft für", small = `${num(count)} Stück` } = rounded(part);
+  const { title, count, cost, diff, value, valueLabel, note, none, words, costLabel = t`Gekauft für`, small = t`${num(count)} Stück` } = rounded(part);
   const head = el("h4", {}, title, ...(count && small ? [el("small", { textContent: small })] : []));
   if (!count) return el("li", {}, head, el("p", { className: "sub", textContent: none }));
   // Das Farbfeld gehört zum vollen Teil des Balkens, also zum kleineren der beiden Beträge.
@@ -63,11 +64,11 @@ export function showResult(host, parts) {
   const scale = Math.max(1, ...rows.flatMap((r) => [r.cost, r.value]));
   host.replaceChildren(
     el("div", { className: "result-total" },
-      el("h3", { textContent: "Dein Ergebnis" }),
+      el("h3", { textContent: t`Dein Ergebnis` }),
       ...(count ? [
         el("p", { className: "hero" }, delta(diff)),
         el("p", { className: "result-word", textContent: resultText(diff, cost && diff / cost) }),
-        el("p", { className: "sub", textContent: `${num(count)} Stück für ${eur(cost)} gekauft. Erlös und heutiger Wert zusammen: ${eur(value)}.` }),
-      ] : [el("p", { className: "sub", textContent: "Sobald zu einem Skin Kaufpreis und Verkauf oder heutiger Preis bekannt sind, steht hier dein Gewinn oder Verlust." })])),
+        el("p", { className: "sub", textContent: t`${num(count)} Stück für ${eur(cost)} gekauft. Erlös und heutiger Wert zusammen: ${eur(value)}.` }),
+      ] : [el("p", { className: "sub", textContent: t`Sobald zu einem Skin Kaufpreis und Verkauf oder heutiger Preis bekannt sind, steht hier dein Gewinn oder Verlust.` })])),
     el("ul", { className: "result-parts" }, ...rows.map((r) => resultRow(r, scale))));
 }

@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 /** Fehler mit einer Meldung, die direkt im Dashboard stehen darf. */
 export class SourceError extends Error {}
 
@@ -19,10 +21,10 @@ export async function request(url, init = {}, fetchFn = fetch) {
     retry = await fetchFn(url, { ...init, redirect: "manual" });
   } catch (error) {
     if (error.name === "AbortError") throw error;
-    throw new SourceError(`Keine Verbindung zu ${host}. Prüfe dein Internet und ob ein Werbeblocker oder VPN die Seite blockiert.`);
+    throw new SourceError(t`Keine Verbindung zu ${host}. Prüfe dein Internet und ob ein Werbeblocker oder VPN die Seite blockiert.`);
   }
   if (retry.type !== "opaqueredirect") return retry;
-  throw new SourceError(`Deine Anmeldung bei ${host} ist abgelaufen. Öffne die Seite einmal in einem neuen Tab, melde dich falls nötig an und klicke dann auf „Aktualisieren“.`);
+  throw new SourceError(t`Deine Anmeldung bei ${host} ist abgelaufen. Öffne die Seite einmal in einem neuen Tab, melde dich falls nötig an und klicke dann auf „Aktualisieren“.`);
 }
 
 export function sleep(ms, signal) {

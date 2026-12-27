@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { HEAD, SourceError, fingerprint, knownFrom, parseMoney, parseSteamDate, request, sleep } from "./util.js";
 
 const HISTORY = "https://store.steampowered.com/account/history/";
@@ -46,12 +47,12 @@ export function parseCursor(html) {
 
 function check(res) {
   if (/\/login/.test(new URL(res.url || HISTORY).pathname) || res.status === 401) {
-    throw new SourceError("Nicht im Steam-Shop angemeldet. Öffne store.steampowered.com, melde dich an und versuche es dann erneut.");
+    throw new SourceError(t`Nicht im Steam-Shop angemeldet. Öffne store.steampowered.com, melde dich an und versuche es dann erneut.`);
   }
   if (res.status === 429) {
-    throw new SourceError("Steam bremst gerade wegen zu vieler Anfragen. Warte einige Stunden und versuche es dann erneut.");
+    throw new SourceError(t`Steam bremst gerade wegen zu vieler Anfragen. Warte einige Stunden und versuche es dann erneut.`);
   }
-  if (!res.ok) throw new SourceError(`Steam-Shop antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`Steam-Shop antwortet mit Fehler ${res.status}.`);
 }
 
 /** Lädt den Kaufverlauf. `known`, `partial` und `mark` wie bei `loadMarketHistory`. */
@@ -61,7 +62,7 @@ export async function loadStoreHistory({ signal, onProgress = () => {}, fetchFn,
   const html = await res.text();
   const items = parseRows(html);
   if (!items.length && !/wallet_history_table|wht_date/.test(html)) {
-    throw new SourceError("Die Kaufverlauf-Seite sieht anders aus als erwartet. Steam hat sie vermutlich umgebaut.");
+    throw new SourceError(t`Die Kaufverlauf-Seite sieht anders aus als erwartet. Steam hat sie vermutlich umgebaut.`);
   }
   onProgress(items.length, null);
 
@@ -75,8 +76,8 @@ export async function loadStoreHistory({ signal, onProgress = () => {}, fetchFn,
       if (at >= 0) {
         return { items: items.slice(0, at), total: null, error: null, partial: true, mark: { head: [...prints.slice(0, at), ...known.head].slice(0, HEAD) } };
       }
-      if (page >= MAX_PAGES) throw new SourceError(`Nach ${MAX_PAGES} Seiten angehalten.`);
-      if (!sessionid) throw new SourceError("Ältere Einträge ließen sich nicht nachladen (keine Sitzungsnummer gefunden).");
+      if (page >= MAX_PAGES) throw new SourceError(t`Nach ${MAX_PAGES} Seiten angehalten.`);
+      if (!sessionid) throw new SourceError(t`Ältere Einträge ließen sich nicht nachladen (keine Sitzungsnummer gefunden).`);
       await sleep(pauseMs, signal);
       // Dieselbe Anfrage wie der Knopf "Mehr laden" auf der Seite. Sie ändert nichts am Konto.
       const body = new URLSearchParams({ sessionid });
@@ -84,12 +85,12 @@ export async function loadStoreHistory({ signal, onProgress = () => {}, fetchFn,
       const more = await request(MORE, { method: "POST", credentials: "include", body, signal }, fetchFn);
       check(more);
       const data = await more.json().catch(() => {
-        throw new SourceError("Ältere Einträge ließen sich nicht nachladen.");
+        throw new SourceError(t`Ältere Einträge ließen sich nicht nachladen.`);
       });
       const rows = parseRows(data.html ?? "");
       const next = data.cursor ?? null;
       if (next && (!rows.length || JSON.stringify(next) === JSON.stringify(cursor))) {
-        throw new SourceError("Ältere Einträge ließen sich nicht vollständig nachladen.");
+        throw new SourceError(t`Ältere Einträge ließen sich nicht vollständig nachladen.`);
       }
       items.push(...rows);
       prints.push(...printsOf(rows));

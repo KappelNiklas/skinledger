@@ -1,4 +1,5 @@
 /** Inhalt einer Sicherungsdatei: packen und vor dem Laden vollständig prüfen. Ohne Speicher und Oberfläche. */
+import { t } from "./lib/i18n.js";
 import { isoToday } from "./manual.js";
 
 const APP = "SkinLedger";
@@ -90,17 +91,17 @@ export function parseBackup(text, schema) {
   try {
     file = JSON.parse(text);
   } catch {
-    throw new BackupError("Diese Datei ist beschädigt oder keine Sicherung von SkinLedger.");
+    throw new BackupError(t`Diese Datei ist beschädigt oder keine Sicherung von SkinLedger.`);
   }
-  if (!isObject(file) || file.app !== APP || file.type !== TYPE) throw new BackupError("Diese Datei ist keine Sicherung von SkinLedger.");
+  if (!isObject(file) || file.app !== APP || file.type !== TYPE) throw new BackupError(t`Diese Datei ist keine Sicherung von SkinLedger.`);
   // Vor dem Aufbau, denn den kann eine neuere Version geändert haben.
   if (file.format > FORMAT || file.schema > schema || file.data?.schema > schema) {
-    throw new BackupError("Diese Sicherung stammt aus einer neueren Version von SkinLedger. Aktualisiere zuerst das Programm.");
+    throw new BackupError(t`Diese Sicherung stammt aus einer neueren Version von SkinLedger. Aktualisiere zuerst das Programm.`);
   }
   const { data, look } = file;
   const savedAt = new Date(isText(file.savedAt) ? file.savedAt : NaN);
   const usable = Number.isInteger(file.format) && Number.isInteger(file.schema) && isTime(savedAt.getTime()) && isLook(look) && isObject(data)
     && Object.entries(data).every(([key, value]) => (key.startsWith("float:") ? isPrice(value) : !Object.hasOwn(KNOWN, key) || KNOWN[key](value)));
-  if (!usable) throw new BackupError("Diese Sicherung ist beschädigt und lässt sich nicht laden.");
+  if (!usable) throw new BackupError(t`Diese Sicherung ist beschädigt und lässt sich nicht laden.`);
   return { savedAt, entries: countEntries(data), look, data: withoutLeftOut(data) };
 }

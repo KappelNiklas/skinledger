@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { SourceError, request } from "./util.js";
 
 const ECB = "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A";
@@ -25,9 +26,9 @@ export function parseRates(csv) {
 export async function loadRates(since, { signal, fetchFn } = {}) {
   const url = `${ECB}?startPeriod=${dayKey(addDays(since, -10))}&format=csvdata&detail=dataonly`;
   const res = await request(url, { credentials: "omit", signal }, fetchFn);
-  if (!res.ok) throw new SourceError(`Die EZB antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`Die EZB antwortet mit Fehler ${res.status}.`);
   const rates = parseRates(await res.text());
-  if (!Object.keys(rates).length) throw new SourceError("Die EZB hat keine Kurse geliefert.");
+  if (!Object.keys(rates).length) throw new SourceError(t`Die EZB hat keine Kurse geliefert.`);
   return rates;
 }
 

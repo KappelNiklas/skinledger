@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 /**
  * Farben der Oberfläche, jeweils [hell, dunkel]. So stehen sie auch in `base.css` und
  * `dashboard.css`, ein Test vergleicht beide. Jede andere Wahl ist dieselbe Palette in einem
@@ -22,14 +24,14 @@ export const STANDARD = {
 
 /** Grün, Rot und Orange fehlen mit Absicht: Sie sähen aus wie Gewinn und Verlust. */
 export const PRESETS = [
-  { id: "fuchsia", name: "Fuchsia", colors: STANDARD.accent },
-  { id: "pink", name: "Pink", colors: ["#b5127f", "#ff7ed2"] },
-  { id: "violett", name: "Violett", colors: ["#6d33d6", "#ab8dff"] },
-  { id: "blau", name: "Blau", colors: ["#1f4fd1", "#7da4ff"] },
-  { id: "azur", name: "Azur", colors: ["#0668a8", "#58bdf8"] },
-  { id: "tuerkis", name: "Türkis", colors: ["#0b6a82", "#3fc8e4"] },
-  { id: "gold", name: "Gold", colors: ["#8a5a00", "#f2b93b"] },
-  { id: "schiefer", name: "Schiefer", colors: ["#4a5568", "#b9c4d6"] },
+  { id: "fuchsia", name: t`Fuchsia`, colors: STANDARD.accent },
+  { id: "pink", name: t`Pink`, colors: ["#b5127f", "#ff7ed2"] },
+  { id: "violett", name: t`Violett`, colors: ["#6d33d6", "#ab8dff"] },
+  { id: "blau", name: t`Blau`, colors: ["#1f4fd1", "#7da4ff"] },
+  { id: "azur", name: t`Azur`, colors: ["#0668a8", "#58bdf8"] },
+  { id: "tuerkis", name: t`Türkis`, colors: ["#0b6a82", "#3fc8e4"] },
+  { id: "gold", name: t`Gold`, colors: ["#8a5a00", "#f2b93b"] },
+  { id: "schiefer", name: t`Schiefer`, colors: ["#4a5568", "#b9c4d6"] },
 ];
 
 export const isHex = (value) => /^#[0-9a-f]{6}$/i.test(value);

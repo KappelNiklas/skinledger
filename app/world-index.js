@@ -1,3 +1,5 @@
+import { t } from "../extension/lib/i18n.js";
+
 /**
  * Nachgebildeter Welt-ETF in Euro für den Vergleich unter „Inventar“. Für echte
  * Kurse eines ETF oder von MSCI fand sich keine Quelle, die den Abruf ohne Vertrag erlaubt. Frei nutzbar sind
@@ -86,7 +88,7 @@ export async function loadWorld(fetchFn, { now = new Date(), retryMs = RETRY_MS 
       await new Promise((resolve) => setTimeout(resolve, retryMs));
       res = await ask();
     }
-    if (!res.ok) throw new Error(`${new URL(url).hostname} antwortet mit Fehler ${res.status}`);
+    if (!res.ok) throw new Error(t`${new URL(url).hostname} antwortet mit Fehler ${res.status}`);
     return res;
   };
   try {
@@ -100,7 +102,7 @@ export async function loadWorld(fetchFn, { now = new Date(), retryMs = RETRY_MS 
     const series = buildWorld(dollars, local, perEuro);
     return series.d.length > 12 ? series : null;
   } catch (error) {
-    console.error(`Welt-ETF: ${error.message}`);
+    console.error(t`Welt-ETF: ${error.message}`);
     return null;
   }
 }

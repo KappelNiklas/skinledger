@@ -5,6 +5,7 @@
  * wenn es in Euro umgerechnet ist, `original` mit { cents, currency }. Anzeige und Speichern stehen in view-entry.js und dashboard.js, gezählt
  * wird in ledger.js. Auch main.js lädt diese Datei (für backup.js), dort gibt es kein ./lib.
  */
+import { locale, t } from "./lib/i18n.js";
 import { parsePrice } from "./alerts.js";
 
 /** Seit diesem Tag gibt es Skins. Ein Tippfehler im Jahr ergäbe sonst Diagramme mit vielen leeren Jahren. */
@@ -26,12 +27,12 @@ export function checkEntry(form, today = isoToday()) {
   const cents = parsePrice(form.amount);
   const name = tidy(form.name, 200);
   const problems = {
-    ...(name ? {} : { name: "Gib den Artikel an." }),
-    ...(count < 1 ? { count: "Gib eine ganze Zahl ab 1 ein." } : count > MOST_PIECES ? { count: `Höchstens ${MOST_PIECES.toLocaleString("de-DE")} auf einmal.` } : {}),
-    ...(cents === null ? { amount: "Gib einen Betrag über 0 ein, zum Beispiel 35,50." } : {}),
-    ...(!/^\d{4}-\d\d-\d\d$/.test(form.day) ? { day: "Gib ein vollständiges Datum an." }
-      : form.day > today ? { day: "Dieser Tag liegt in der Zukunft." }
-        : form.day < FIRST_DAY ? { day: "Skins gibt es erst seit dem 13. August 2013." } : {}),
+    ...(name ? {} : { name: t`Gib den Artikel an.` }),
+    ...(count < 1 ? { count: t`Gib eine ganze Zahl ab 1 ein.` } : count > MOST_PIECES ? { count: t`Höchstens ${MOST_PIECES.toLocaleString(locale)} auf einmal.` } : {}),
+    ...(cents === null ? { amount: t`Gib einen Betrag über 0 ein, zum Beispiel 35,50.` } : {}),
+    ...(!/^\d{4}-\d\d-\d\d$/.test(form.day) ? { day: t`Gib ein vollständiges Datum an.` }
+      : form.day > today ? { day: t`Dieser Tag liegt in der Zukunft.` }
+        : form.day < FIRST_DAY ? { day: t`Skins gibt es erst seit dem 13. August 2013.` } : {}),
   };
   const entry = { id: form.id, kind: form.kind === "sale" ? "sale" : "purchase", name, count, cents, currency: form.currency === "USD" ? "USD" : "EUR", day: form.day, place: tidy(form.place, 40) };
   return { entry, problems };

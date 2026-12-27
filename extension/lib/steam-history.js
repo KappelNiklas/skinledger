@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { HEAD, SourceError, fingerprint, knownFrom, parseSteamDate, request, sleep } from "./util.js";
 import { maskText } from "./event-text.js";
 import { rarityColor } from "./steam-market.js";
@@ -74,7 +75,7 @@ export function parseHistory(html, descriptions) {
     });
     return { time: date?.getTime() ?? null, about: maskText(row.querySelector(".tradehistory_event_description")), items };
   });
-  if (events.some((e) => e.time === null)) throw new SourceError("Der Inventarverlauf enthält unlesbare Datumsangaben. Steam hat ihn vermutlich umgebaut.");
+  if (events.some((e) => e.time === null)) throw new SourceError(t`Der Inventarverlauf enthält unlesbare Datumsangaben. Steam hat ihn vermutlich umgebaut.`);
   return { events, looks };
 }
 
@@ -89,12 +90,12 @@ function mergeLooks(older, newer) {
 
 function check(res) {
   if (/\/login/.test(new URL(res.url || START).pathname) || res.status === 401 || res.status === 403) {
-    throw new SourceError("Nicht bei Steam angemeldet. Öffne steamcommunity.com, melde dich an und versuche es dann erneut.");
+    throw new SourceError(t`Nicht bei Steam angemeldet. Öffne steamcommunity.com, melde dich an und versuche es dann erneut.`);
   }
   if (res.status === 429) {
-    throw new SourceError("Steam bremst gerade wegen zu vieler Anfragen. Warte einige Stunden und versuche es dann erneut.");
+    throw new SourceError(t`Steam bremst gerade wegen zu vieler Anfragen. Warte einige Stunden und versuche es dann erneut.`);
   }
-  if (!res.ok) throw new SourceError(`Der Steam-Inventarverlauf antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`Der Steam-Inventarverlauf antwortet mit Fehler ${res.status}.`);
 }
 
 /** Steams Verlaufsseite für CS. Sie nennt die eigene Profiladresse, über die es dann weitergeht. */
@@ -103,7 +104,7 @@ async function openHistory(open) {
   let res = await open(START + query);
   check(res);
   const page = new URL(res.url || START);
-  if (!/\/inventoryhistory\/?$/.test(page.pathname)) throw new SourceError("Steam hat statt des Inventarverlaufs eine andere Seite geöffnet.");
+  if (!/\/inventoryhistory\/?$/.test(page.pathname)) throw new SourceError(t`Steam hat statt des Inventarverlaufs eine andere Seite geöffnet.`);
   const base = page.origin + page.pathname.replace(/\/?$/, "/");
   // Steam leitet von /my/ auf das eigene Profil um. Dabei kann der Spielfilter verloren gehen.
   if (res.url && !page.searchParams.has("app[]")) {
@@ -112,7 +113,7 @@ async function openHistory(open) {
   }
   const html = await res.text();
   if (!/inventory_history|tradehistory/.test(html)) {
-    throw new SourceError("Der Inventarverlauf sieht anders aus als erwartet. Steam hat ihn vermutlich umgebaut.");
+    throw new SourceError(t`Der Inventarverlauf sieht anders aus als erwartet. Steam hat ihn vermutlich umgebaut.`);
   }
   return { base, html };
 }
@@ -154,7 +155,7 @@ export async function loadInventoryHistory({ signal, onProgress = () => {}, onWa
       }
       onProgress(events.length);
       if (!cursor) return { events, looks, older: null, fresh: true, error: null };
-      if (count >= MAX_PAGES) throw new SourceError(`Nach ${MAX_PAGES} Seiten angehalten.`);
+      if (count >= MAX_PAGES) throw new SourceError(t`Nach ${MAX_PAGES} Seiten angehalten.`);
       if (joined) await save({ events, looks, older: cursor });
 
       const params = new URLSearchParams({ ajax: "1", l: "english", "app[]": APP });
@@ -169,8 +170,8 @@ export async function loadInventoryHistory({ signal, onProgress = () => {}, onWa
       }
       check(more);
       const data = await more.json().catch(() => null);
-      if (!data?.success) throw new SourceError("Steam hat ältere Einträge des Inventarverlaufs nicht geliefert.");
-      if (data.cursor && JSON.stringify(data.cursor) === JSON.stringify(cursor)) throw new SourceError("Steam liefert keine älteren Einträge mehr.");
+      if (!data?.success) throw new SourceError(t`Steam hat ältere Einträge des Inventarverlaufs nicht geliefert.`);
+      if (data.cursor && JSON.stringify(data.cursor) === JSON.stringify(cursor)) throw new SourceError(t`Steam liefert keine älteren Einträge mehr.`);
       const page = parseHistory(data.html ?? "", data.descriptions);
       onPage(data, page.events);
       events = [...events, ...page.events];

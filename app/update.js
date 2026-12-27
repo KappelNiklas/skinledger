@@ -122,6 +122,11 @@ export function startUpdate({ send, isHidden, marker }) {
   if (app.isPackaged) setTimeout(check, FIRST_MS);
 
   return {
+    /** Beendet das Programm, wenn ein Update bereitliegt: Danach startet das neue. false, wenn es keins gibt. */
+    restart() {
+      install();
+      return state.phase === "installing";
+    },
     /** Beim Herunterfahren bliebe die Installation auf halbem Weg stehen. Dann eben beim nächsten Mal. */
     watch: (window) => window.on("session-end", () => updater && (updater.autoInstallOnAppQuit = false)),
   };

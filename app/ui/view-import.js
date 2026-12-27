@@ -1,4 +1,5 @@
 /** Fenster „Datei einlesen“: Käufe und Verkäufe von anderen Marktplätzen als eigene Einträge übernehmen, aus einer Datei oder von einer Webseite, die die Erweiterung gelesen hat. */
+import { plural, t } from "./lib/i18n.js";
 import { $, el, formatDay, money, num, tableParts, textRow } from "./lib/ui.js";
 import { searcher } from "./lib/search.js";
 import { siteOf } from "./lib/sites.js";
@@ -20,16 +21,16 @@ const CHOICES = ["import-similar", "import-unknown", "import-rough"];
 const MOST_LISTED = 500;
 
 const FIELDS = [
-  ["name", "Artikel"], ["date", "Datum"], ["dayFirst", "Reihenfolge im Datum", [["true", "Tag zuerst (31/12)"], ["false", "Monat zuerst (12/31)"]]],
-  ["amount", "Betrag"], ["currency", "Währung"], ["kind", "Kauf oder Verkauf", [["purchase", "Alles sind Käufe"], ["sale", "Alles sind Verkäufe"], ["sign", "Minus ist Kauf, Plus ist Verkauf"]]],
-  ["count", "Anzahl"], ["each", "Betrag gilt für", [["false", "alle Stück zusammen"], ["true", "ein Stück"]]],
-  ["fee", "Gebühr"], ["status", "Status"], ["place", "Marktplatz je Zeile"],
+  ["name", t`Artikel`], ["date", t`Datum`], ["dayFirst", t`Reihenfolge im Datum`, [["true", t`Tag zuerst (31/12)`], ["false", t`Monat zuerst (12/31)`]]],
+  ["amount", t`Betrag`], ["currency", t`Währung`], ["kind", t`Kauf oder Verkauf`, [["purchase", t`Alles sind Käufe`], ["sale", t`Alles sind Verkäufe`], ["sign", t`Minus ist Kauf, Plus ist Verkauf`]]],
+  ["count", t`Anzahl`], ["each", t`Betrag gilt für`, [["false", t`alle Stück zusammen`], ["true", t`ein Stück`]]],
+  ["fee", t`Gebühr`], ["status", t`Status`], ["place", t`Marktplatz je Zeile`],
 ];
 /** Ohne diese Spalten geht es auch. */
-const OPTIONAL = { count: "Immer 1", fee: "Schon eingerechnet", status: "Alles ist abgeschlossen", place: "Überall derselbe" };
+const OPTIONAL = { count: t`Immer 1`, fee: t`Schon eingerechnet`, status: t`Alles ist abgeschlossen`, place: t`Überall derselbe` };
 const FIXED = ["dayFirst", "each"];
 const NAMES = Object.fromEntries(FIELDS);
-const NEXT_PAGE = "Für weitere Einträge blättere dort um oder scrolle weiter nach unten, dann klicke noch einmal auf „Diese Seite übernehmen“. Was schon übernommen ist, zählt nicht doppelt.";
+const NEXT_PAGE = t`Für weitere Einträge blättere dort um oder scrolle weiter nach unten, dann klicke noch einmal auf „Diese Seite übernehmen“. Was schon übernommen ist, zählt nicht doppelt.`;
 
 let state;
 let save;
@@ -45,8 +46,10 @@ let chosen = [];
 let turn = 0;
 
 const say = (text = "", tone = "") => Object.assign($("import-status"), { className: `status ${tone}`, textContent: text, hidden: !text });
-const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
-const dayOf = (d) => `${d.rough ? "etwa " : ""}${formatDay(new Date(`${d.day}T12:00`))}`;
+const dayOf = (d) => {
+  const day = formatDay(new Date(`${d.day}T12:00`));
+  return d.rough ? t`etwa ${day}` : day;
+};
 const amountOf = (d) => (d.original ? `${money(d.original.cents, d.original.currency)} = ${money(d.cents, "EUR")}` : money(d.cents, d.currency));
 
 // ---------- Zuordnung
@@ -54,11 +57,11 @@ const amountOf = (d) => (d.original ? `${money(d.original.cents, d.original.curr
 function optionsFor([field, , fixed = []]) {
   const { table } = source;
   const columns = FIXED.includes(field) ? [] : table.columns.map((name, i) => {
-    const sample = table.rows.find((r) => r.cells[i])?.cells[i] ?? "leer";
+    const sample = table.rows.find((r) => r.cells[i])?.cells[i] ?? t`leer`;
     return [`col:${i}`, `${name} (${sample.length > 24 ? `${sample.slice(0, 23)}…` : sample})`];
   });
   const own = field === "currency" ? CURRENCIES.map((code) => [code, code]) : fixed;
-  return [["", OPTIONAL[field] ?? (field === "currency" ? "Steht beim Betrag" : "Bitte wählen")], ...columns, ...own];
+  return [["", OPTIONAL[field] ?? (field === "currency" ? t`Steht beim Betrag` : t`Bitte wählen`)], ...columns, ...own];
 }
 
 function renderFields() {
@@ -86,7 +89,7 @@ async function loadRates(deals) {
   const since = {};
   for (const { currency, day } of deals) if (day && CURRENCIES.includes(currency) && currency !== "EUR" && currency !== "USD") since[currency] = Math.min(since[currency] ?? Infinity, Date.parse(day));
   const wanted = Object.entries(since).filter(([code, from]) => !(rates[code]?.since <= from));
-  if (wanted.length) $("import-open").textContent = "Wechselkurse werden geladen …";
+  if (wanted.length) $("import-open").textContent = t`Wechselkurse werden geladen …`;
   await Promise.all(wanted.map(async ([code, from]) => {
     const days = await native.ecbRates(code, from).catch(() => null);
     if (days) rates[code] = { since: from, days };
@@ -95,9 +98,9 @@ async function loadRates(deals) {
 
 function pageNotes({ missed, others, cut }) {
   return [
-    cut ? "Die Seite war zu lang, das Ende fehlt." : `Dabei ist nur, was auf der Seite gerade geladen war. ${NEXT_PAGE}`,
-    ...(missed ? [`${count(missed, "Zeile", "Zeilen")} ohne erkennbaren Artikel ${missed === 1 ? "fehlt" : "fehlen"}.`] : []),
-    ...(others ? [`Auf der Seite ist noch eine anders aufgebaute Liste mit ${count(others, "Eintrag", "Einträgen")}. Sie ist nicht dabei.`] : []),
+    cut ? t`Die Seite war zu lang, das Ende fehlt.` : `${t`Dabei ist nur, was auf der Seite gerade geladen war.`} ${NEXT_PAGE}`,
+    ...(missed ? [plural(missed, "Zeile ohne erkennbaren Artikel fehlt.", "Zeilen ohne erkennbaren Artikel fehlen.")] : []),
+    ...(others ? [t`Auf der Seite ist noch eine anders aufgebaute Liste. Sie ist nicht dabei, Einträge darin: ${num(others)}.`] : []),
   ];
 }
 
@@ -106,8 +109,8 @@ function details(title, rows) {
   const reasons = Map.groupBy(rows, (r) => r.reason ?? "");
   const lists = [...reasons].map(([reason, list]) => el("div", {},
     ...(reason ? [el("p", { textContent: `${reason} (${num(list.length)})` })] : []),
-    el("ul", {}, ...list.slice(0, MOST_LISTED).map((r) => el("li", { textContent: `${r.line ? `${source.table?.numeric === false ? "Zeile" : "Nr."} ${num(r.line)}: ` : ""}${r.text ?? `${dayOf(r)}, ${r.name}, ${amountOf(r)}`}` })),
-      ...(list.length > MOST_LISTED ? [el("li", { textContent: `und ${num(list.length - MOST_LISTED)} weitere` })] : []))));
+    el("ul", {}, ...list.slice(0, MOST_LISTED).map((r) => el("li", { textContent: `${r.line ? `${source.table?.numeric === false ? t`Zeile` : t`Nr.`} ${num(r.line)}: ` : ""}${r.text ?? `${dayOf(r)}, ${r.name}, ${amountOf(r)}`}` })),
+      ...(list.length > MOST_LISTED ? [el("li", { textContent: t`und ${num(list.length - MOST_LISTED)} weitere` })] : []))));
   return el("details", {}, el("summary", { textContent: title }), el("div", { className: "import-rows" }, ...lists));
 }
 
@@ -122,32 +125,36 @@ function showPlan({ fresh, present, undone }, dropped) {
   const [bad, skipped] = [dropped.filter((d) => d.bad), dropped.filter((d) => !d.bad)];
   const [sales, purchases] = [chosen.filter((d) => d.kind === "sale").length, chosen.filter((d) => d.kind === "purchase").length];
   const left = fresh.length - chosen.length;
-  const tiles = [["Neue Käufe", purchases], ["Neue Verkäufe", sales], ["Schon vorhanden", present.length], ["Übersprungen", skipped.length + left], ["Fehlerhaft", bad.length]];
-  $("import-counts").replaceChildren(...tiles.map(([label, n]) => el("div", { className: label === "Fehlerhaft" && n ? "bad" : "" }, el("dt", { textContent: label }), el("dd", { textContent: num(n) }))));
+  const tiles = [[t`Neue Käufe`, purchases], [t`Neue Verkäufe`, sales], [t`Schon vorhanden`, present.length], [t`Übersprungen`, skipped.length + left], [t`Fehlerhaft`, bad.length]];
+  $("import-counts").replaceChildren(...tiles.map(([label, n]) => el("div", { className: label === t`Fehlerhaft` && n ? "bad" : "" }, el("dt", { textContent: label }), el("dd", { textContent: num(n) }))));
 
   $("import-similar-box").hidden = !similar.length;
-  $("import-similar-text").textContent = `Auch ${count(similar.length, "Geschäft", "Geschäfte")} übernehmen, zu ${similar.length === 1 ? "dem" : "denen"} es schon einen gleichen Eintrag gibt (Artikel, Betrag und Tag)`;
+  $("import-similar-text").textContent = similar.length === 1 ? t`Auch 1 Geschäft übernehmen, zu dem es schon einen gleichen Eintrag gibt (Artikel, Betrag und Tag)`
+    : t`Auch ${num(similar.length)} Geschäfte übernehmen, zu denen es schon einen gleichen Eintrag gibt (Artikel, Betrag und Tag)`;
   $("import-unknown-box").hidden = !unknown.length;
-  $("import-unknown-text").textContent = `Auch ${count(unknown.length, "Artikel", "Artikel")} übernehmen, ${unknown.length === 1 ? "den" : "die"} SkinLedger nicht kennt, etwa aus anderen Spielen. Bild und heutiger Preis fehlen dann.`;
+  $("import-unknown-text").textContent = unknown.length === 1 ? t`Auch 1 Artikel übernehmen, den SkinLedger nicht kennt, etwa aus anderen Spielen. Bild und heutiger Preis fehlen dann.`
+    : t`Auch ${num(unknown.length)} Artikel übernehmen, die SkinLedger nicht kennt, etwa aus anderen Spielen. Bild und heutiger Preis fehlen dann.`;
 
   $("import-rough-box").hidden = !rough.length;
-  $("import-rough-text").textContent = `Auch ${count(rough.length, "Eintrag", "Einträge")} mit ungefährem Tag übernehmen. Auf der Seite steht er nicht genau, etwa „vor 2 Tagen“ oder ohne Jahr. Prüfe unten die geschätzten Tage.`;
+  $("import-rough-text").textContent = rough.length === 1 ? t`Auch 1 Eintrag mit ungefährem Tag übernehmen. Auf der Seite steht er nicht genau, etwa „vor 2 Tagen“ oder ohne Jahr. Prüfe unten den geschätzten Tag.`
+    : t`Auch ${num(rough.length)} Einträge mit ungefährem Tag übernehmen. Auf der Seite steht er nicht genau, etwa „vor 2 Tagen“ oder ohne Jahr. Prüfe unten die geschätzten Tage.`;
 
   const notes = source.page ? pageNotes(source.page) : [];
-  if (undone.length) notes.push(`Schon übernommen, inzwischen aber erstattet: ${undone.map((e) => e.name).join(", ")}. Lösche ${undone.length === 1 ? "diesen Eintrag" : "diese Einträge"} unter „Einträge“ selbst.`);
-  if (!complete) notes.push("Die Artikelnamen lassen sich gerade nicht prüfen, weil die Preisliste fehlt.");
+  if (undone.length) notes.push(undone.length === 1 ? t`Schon übernommen, inzwischen aber erstattet: ${undone[0].name}. Lösche diesen Eintrag unter „Einträge“ selbst.`
+    : t`Schon übernommen, inzwischen aber erstattet: ${undone.map((e) => e.name).join(", ")}. Lösche diese Einträge unter „Einträge“ selbst.`);
+  if (!complete) notes.push(t`Die Artikelnamen lassen sich gerade nicht prüfen, weil die Preisliste fehlt.`);
   $("import-notes").replaceChildren(...notes.map((textContent) => el("li", { textContent })));
 
   $("import-sample-box").hidden = !chosen.length;
-  $("import-sample").replaceChildren(...tableParts(["Datum", "Artikel", "Art", "Betrag"], chosen.slice(0, SAMPLES).map((d) =>
-    textRow([dayOf(d), d.count > 1 ? `${num(d.count)}× ${d.name}` : d.name, d.kind === "sale" ? "Verkauf" : "Kauf", amountOf(d)]))));
+  $("import-sample").replaceChildren(...tableParts([t`Datum`, t`Artikel`, t`Art`, t`Betrag`], chosen.slice(0, SAMPLES).map((d) =>
+    textRow([dayOf(d), d.count > 1 ? `${num(d.count)}× ${d.name}` : d.name, d.kind === "sale" ? t`Verkauf` : t`Kauf`, amountOf(d)]))));
   const total = fresh.length + present.length + dropped.length;
-  $("import-more").textContent = `${count(total, "Zeile", "Zeilen")} gelesen${chosen.length > SAMPLES ? `, oben stehen die ersten ${SAMPLES} neuen` : ""}.`;
+  $("import-more").textContent = `${plural(total, "Zeile gelesen", "Zeilen gelesen")}${chosen.length > SAMPLES ? t`, oben stehen die ersten ${SAMPLES} neuen` : ""}.`;
   $("import-details").replaceChildren(...[
-    [`Fehlerhaft (${num(bad.length)})`, bad], [`Übersprungen (${num(skipped.length)})`, skipped], [`Gleicher Eintrag vorhanden (${num(similar.length)})`, similar],
-    [`Unbekannte Artikel (${num(unknown.length)})`, unknown], [`Ungefährer Tag (${num(rough.length)})`, rough], [`Schon vorhanden (${num(present.length)})`, present],
+    [t`Fehlerhaft (${num(bad.length)})`, bad], [t`Übersprungen (${num(skipped.length)})`, skipped], [t`Gleicher Eintrag vorhanden (${num(similar.length)})`, similar],
+    [t`Unbekannte Artikel (${num(unknown.length)})`, unknown], [t`Ungefährer Tag (${num(rough.length)})`, rough], [t`Schon vorhanden (${num(present.length)})`, present],
   ].filter(([, rows]) => rows.length).map(([title, rows]) => details(title, rows)));
-  $("import-save").textContent = chosen.length ? `${count(chosen.length, "Eintrag", "Einträge")} übernehmen` : "Nichts zu übernehmen";
+  $("import-save").textContent = chosen.length ? plural(chosen.length, "Eintrag übernehmen", "Einträge übernehmen") : t`Nichts zu übernehmen`;
 }
 
 async function preview() {
@@ -159,8 +166,8 @@ async function preview() {
     $("map-dayFirst-box").hidden = map.dayFirst === undefined;
     $("map-each-box").hidden = !map.count;
   }
-  const missing = [...(place ? [] : ["Marktplatz"]), ...(table ? openFields(table, map).map((field) => NAMES[field]) : [])];
-  $("import-open").textContent = missing.length ? `Wähle noch: ${missing.join(", ")}.` : "";
+  const missing = [...(place ? [] : [t`Marktplatz`]), ...(table ? openFields(table, map).map((field) => NAMES[field]) : [])];
+  $("import-open").textContent = missing.length ? t`Wähle noch: ${missing.join(", ")}.` : "";
   $("import-preview").hidden = missing.length > 0;
   $("import-save").hidden = missing.length > 0;
   if (missing.length) return;
@@ -184,7 +191,7 @@ function reset() {
   source = null;
   chosen = [];
   $("import-form").hidden = true;
-  $("import-choose").textContent = "Datei wählen";
+  $("import-choose").textContent = t`Datei wählen`;
   $("import-file-name").textContent = "";
 }
 
@@ -210,7 +217,7 @@ function showSource(place, name, hint) {
 
 async function open(file) {
   reset();
-  say("Datei wird gelesen …", "busy");
+  say(t`Datei wird gelesen …`, "busy");
   try {
     const { json, table } = readFile(decode(await file.arrayBuffer()));
     await prepareNames();
@@ -219,11 +226,11 @@ async function open(file) {
     source = { file: file.name, ...(format ? { format, data: json } : { table: read, map: guess(read) }) };
   } catch (error) {
     if (!(error instanceof ImportError)) console.error(error);
-    return say(error instanceof ImportError ? error.message : "Diese Datei lässt sich nicht lesen.", "bad");
+    return say(error instanceof ImportError ? error.message : t`Diese Datei lässt sich nicht lesen.`, "bad");
   }
   say();
-  $("import-choose").textContent = "Andere Datei";
-  showSource(source.format?.place ?? placeIn(file.name), file.name, source.format ? `Erkannt: ${source.format.label}.` : "Prüfe, ob die Spalten stimmen. In Klammern steht der erste Wert.");
+  $("import-choose").textContent = t`Andere Datei`;
+  showSource(source.format?.place ?? placeIn(file.name), file.name, source.format ? t`Erkannt: ${source.format.label}.` : t`Prüfe, ob die Spalten stimmen. In Klammern steht der erste Wert.`);
   await preview();
 }
 
@@ -236,7 +243,7 @@ function openPage(sent) {
   if (!read) return "invalid";
   if ($("import").open && source) return "open";
   reset();
-  say("Artikelnamen werden geladen …", "busy");
+  say(t`Artikelnamen werden geladen …`, "busy");
   renderPast();
   const { host, table, map, missed, others, cut } = read;
   const mine = { file: host, table, map, page: { missed, others, cut } };
@@ -246,7 +253,7 @@ function openPage(sent) {
   prepareNames().then(() => {
     if (source !== mine) return; // Inzwischen neu geöffnet oder eine Datei gewählt.
     say();
-    showSource(siteOf(host).name, `Seite ${host}`, "Von der Webseite gelesen. Prüfe, ob alles stimmt. In Klammern steht der erste Wert.");
+    showSource(siteOf(host).name, t`Seite ${host}`, t`Von der Webseite gelesen. Prüfe, ob alles stimmt. In Klammern steht der erste Wert.`);
     return preview();
   }).catch(console.error);
   return null;
@@ -261,12 +268,12 @@ async function submit() {
   } catch (error) {
     console.error(error);
     $("import-save").disabled = false;
-    return say("Das ließ sich nicht speichern. Versuche es noch einmal.", "bad");
+    return say(t`Das ließ sich nicht speichern. Versuche es noch einmal.`, "bad");
   }
   const fromPage = Boolean(source.page);
   reset();
   renderPast();
-  say(`${count(added.length, "Eintrag ist", "Einträge sind")} übernommen. ${added.length === 1 ? "Er zählt" : "Sie zählen"} jetzt unter „Ausgaben“ mit.${fromPage ? ` ${NEXT_PAGE}` : ""}`, "ok");
+  say(plural(added.length, "Eintrag ist übernommen. Er zählt jetzt unter „Ausgaben“ mit.", "Einträge sind übernommen. Sie zählen jetzt unter „Ausgaben“ mit.") + (fromPage ? ` ${NEXT_PAGE}` : ""), "ok");
   $("import").scrollTop = 0;
 }
 
@@ -274,16 +281,16 @@ function renderPast() {
   const imports = importsOf(state.manual);
   $("import-past").hidden = !imports.length;
   $("import-list").replaceChildren(...imports.map(({ id, at, file, places, purchases, sales }) => {
-    const button = el("button", { type: "button", className: "quiet danger", textContent: "Entfernen", ariaLabel: `Import ${file} entfernen` });
+    const button = el("button", { type: "button", className: "quiet danger", textContent: t`Entfernen`, ariaLabel: t`Import ${file} entfernen` });
     let timer = 0;
     button.addEventListener("click", async () => {
       clearTimeout(timer);
       if (!button.dataset.armed) {
         button.dataset.armed = "1";
-        button.textContent = `${count(purchases + sales, "Eintrag", "Einträge")} löschen?`;
+        button.textContent = plural(purchases + sales, "Eintrag löschen?", "Einträge löschen?");
         timer = setTimeout(() => {
           delete button.dataset.armed;
-          button.textContent = "Entfernen";
+          button.textContent = t`Entfernen`;
         }, CONFIRM_MS);
         return;
       }
@@ -293,16 +300,16 @@ function renderPast() {
       } catch (error) {
         console.error(error);
         button.disabled = false;
-        return say("Das ließ sich nicht löschen. Versuche es noch einmal.", "bad");
+        return say(t`Das ließ sich nicht löschen. Versuche es noch einmal.`, "bad");
       }
       renderPast();
-      say("Der Import ist entfernt.", "ok");
+      say(t`Der Import ist entfernt.`, "ok");
       $("import-choose").focus();
       // Eine offene Datei vergleicht sich neu mit dem, was jetzt noch da ist.
       if (source && !$("import-form").hidden) preview();
     });
     return el("li", {}, el("div", {}, el("b", { textContent: places.join(", ") }),
-      el("small", { textContent: `${formatDay(new Date(at))}, ${[purchases && count(purchases, "Kauf", "Käufe"), sales && count(sales, "Verkauf", "Verkäufe")].filter(Boolean).join(" und ")}` }), el("small", { textContent: file })), button);
+      el("small", { textContent: `${formatDay(new Date(at))}, ${[purchases && plural(purchases, "Kauf", "Käufe"), sales && plural(sales, "Verkauf", "Verkäufe")].filter(Boolean).join(t` und `)}` }), el("small", { textContent: file })), button);
   }));
 }
 

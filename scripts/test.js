@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { missingTexts } from "./texts.js";
 
 const PAGE = fileURLToPath(new URL("../tests/index.html", import.meta.url));
 const LIMIT_MS = 60000;
@@ -31,6 +32,8 @@ export async function runTests(signal) {
     const lines = text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").split("\n");
     const passed = /^ALLE \d+ BESTANDEN$/.test(lines.at(-1));
     const finished = passed || lines.at(-1).endsWith("FEHLGESCHLAGEN");
+    const missing = missingTexts().map((key) => `Ohne Übersetzung in texts.js: ${key}`);
+    if (finished && missing.length) return { passed: false, lines: [...lines.filter((line) => !line.startsWith("ok ")), ...missing] };
     return { passed, lines: finished ? lines.filter((line) => !line.startsWith("ok ")) : ["Die Tests sind nicht bis zum Ende gelaufen.", ...lines] };
   } finally {
     // Edge gibt sein Profil manchmal erst kurz nach dem Ende frei.

@@ -1,3 +1,4 @@
+import { locale, t } from "./lib/i18n.js";
 import { isCheap, priceAt, today } from "./lib/prices.js";
 import { eachStock } from "./lib/stock.js";
 import { gainText, itemCard } from "./lib/cards.js";
@@ -35,10 +36,10 @@ export const waitingForPast = () => [...state.past.looks.keys()].filter(isWaitin
 
 export function pastCard({ name, count, then, now }) {
   const look = state.past.looks.get(name);
-  const price = (value) => (value !== null ? eur(value) : isWaiting(name) ? "lädt …" : "kein Preis");
+  const price = (value) => (value !== null ? eur(value) : isWaiting(name) ? t`lädt …` : t`kein Preis`);
   return itemCard({
     name, icon: look?.icon, color: look?.color, count, onOpen: () => openSkin(name),
-    pairs: [["Damals", price(then)], ["Heute", price(now)]],
+    pairs: [[t`Damals`, price(then)], [t`Heute`, price(now)]],
     change: [then, now],
     footer: then === null
       ? el("span", { className: "gain flat", textContent: "\u00a0" })
@@ -53,7 +54,7 @@ export function pastItems(day) {
     const waiting = isWaiting(name);
     const at = (when) => (waiting ? null : priceAt(state.prices[name], when));
     return { name, count, then: at(day), now: at(today()) };
-  }).sort((a, b) => (b.then ?? -1) - (a.then ?? -1) || a.name.localeCompare(b.name, "de"));
+  }).sort((a, b) => (b.then ?? -1) - (a.then ?? -1) || a.name.localeCompare(b.name, locale));
 }
 
 export function showDayField(input) {
@@ -69,7 +70,7 @@ export function renderPast() {
   const day = pastDay();
   const now = today();
   showDayField($("past-day"));
-  $("past-title").textContent = day === now ? "Dein Inventar heute" : `Dein Inventar am ${dayText(day)}`;
+  $("past-title").textContent = day === now ? t`Dein Inventar heute` : t`Dein Inventar am ${dayText(day)}`;
 
   const items = pastItems(day);
   const priced = items.filter((i) => i.then !== null);
@@ -78,25 +79,25 @@ export function renderPast() {
   $("past-result").hidden = !items.length;
   $("past-result").replaceChildren(
     el("div", { className: "result-total" },
-      el("h3", { textContent: "Wert an diesem Tag" }),
+      el("h3", { textContent: t`Wert an diesem Tag` }),
       el("p", { className: "hero", textContent: eur(then) }),
-      el("p", { className: "sub", textContent: `${num(items.reduce((total, i) => total + i.count, 0))} Stück, ${num(items.length)} verschiedene Artikel.` })),
+      el("p", { className: "sub", textContent: t`${num(items.reduce((total, i) => total + i.count, 0))} Stück, ${num(items.length)} verschiedene Artikel.` })),
     el("ul", { className: "result-parts" }, resultRow({
-      title: "Dieselben Artikel seitdem", small: "", count: priced.length, cost: then, diff: Math.round(current) - Math.round(then),
-      costLabel: "Damals", valueLabel: "Heute", words: PRICE, none: "Dafür fehlen noch die Preise.",
+      title: t`Dieselben Artikel seitdem`, small: "", count: priced.length, cost: then, diff: Math.round(current) - Math.round(then),
+      costLabel: t`Damals`, valueLabel: t`Heute`, words: PRICE, none: t`Dafür fehlen noch die Preise.`,
     })));
 
   $("past-list").replaceChildren(...items.slice(0, view.shown).map(pastCard));
   $("past-more").hidden = items.length <= view.shown;
   const notes = [];
-  if (!items.length) notes.push("An diesem Tag lag nichts in deinem Inventar, was sich verkaufen lässt.");
+  if (!items.length) notes.push(t`An diesem Tag lag nichts in deinem Inventar, was sich verkaufen lässt.`);
   const waiting = items.filter((i) => isWaiting(i.name)).length;
   const none = items.length - priced.length - waiting;
-  if (waiting) notes.push(`Für ${num(waiting)} Artikel wird der Preisverlauf noch geladen. Sie fehlen so lange im Wert.`);
-  if (none) notes.push(`Ohne Preis auf CSFloat und deshalb nicht im Wert enthalten: ${num(none)} Artikel.`);
-  if (items.some((i) => !state.hasHistory(i.name) && isCheap(state.inventory?.floatPrices?.[i.name]))) notes.push("Bei Artikeln für wenige Cent gilt auch für damals der heutige Preis.");
-  if (state.past.unclear) notes.push(`Bei ${num(state.past.unclear)} Stücken zeigt Steam nur, dass sie dazukamen, nicht wann sie gingen, etwa in eine Lagereinheit. Sie fehlen hier.`);
-  if (!state.past.complete) notes.push("Ältere Teile des Verlaufs fehlen noch. Klicke auf „Aktualisieren“, um weiterzuladen.");
+  if (waiting) notes.push(t`Für ${num(waiting)} Artikel wird der Preisverlauf noch geladen. Sie fehlen so lange im Wert.`);
+  if (none) notes.push(t`Ohne Preis auf CSFloat und deshalb nicht im Wert enthalten: ${num(none)} Artikel.`);
+  if (items.some((i) => !state.hasHistory(i.name) && isCheap(state.inventory?.floatPrices?.[i.name]))) notes.push(t`Bei Artikeln für wenige Cent gilt auch für damals der heutige Preis.`);
+  if (state.past.unclear) notes.push(t`Bei ${num(state.past.unclear)} Stücken zeigt Steam nur, dass sie dazukamen, nicht wann sie gingen, etwa in eine Lagereinheit. Sie fehlen hier.`);
+  if (!state.past.complete) notes.push(t`Ältere Teile des Verlaufs fehlen noch. Klicke auf „Aktualisieren“, um weiterzuladen.`);
   $("past-notes").replaceChildren(...notes.map((textContent) => el("li", { textContent })));
 }
 

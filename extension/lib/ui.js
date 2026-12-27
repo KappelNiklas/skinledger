@@ -1,19 +1,21 @@
+import { locale, t } from "./i18n.js";
+
 export const $ = (id) => document.getElementById(id);
 
-const eurFmt = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
-const eurWhole = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
-const dayFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
+const eurFmt = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
+const eurWhole = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const dayFmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
 
 export const eur = (cents) => eurFmt.format(Math.round(cents) / 100);
 /** Für Achsen: ohne Nachkommastellen, wenn alle Teilstriche ganze Euro sind. */
 export const eurAxis = (step) => (cents) => (step % 100 ? eurFmt : eurWhole).format(cents / 100);
-export const money = (cents, currency) => new Intl.NumberFormat("de-DE", { style: "currency", currency }).format(cents / 100);
-export const num = (n) => n.toLocaleString("de-DE");
+export const money = (cents, currency) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100);
+export const num = (n) => n.toLocaleString(locale);
 export const formatDay = (date) => dayFmt.format(date);
 export const signed = (cents) => (Math.round(cents) > 0 ? "+" : "") + eur(cents);
 /** Anteil ohne Vorzeichen, kleine mit einer Nachkommastelle. */
-export const shareText = (ratio) => (ratio > 0 && ratio < 0.0005 ? "unter 0,1 %"
-  : `${(ratio * 100).toLocaleString("de-DE", { maximumFractionDigits: Math.abs(ratio) < 0.1 ? 1 : 0 })} %`);
+export const shareText = (ratio) => (ratio > 0 && ratio < 0.0005 ? t`unter 0,1 %`
+  : t`${(ratio * 100).toLocaleString(locale, { maximumFractionDigits: Math.abs(ratio) < 0.1 ? 1 : 0 })} %`);
 
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -52,8 +54,8 @@ export function delta(diff, { chip = false } = {}) {
 export function splitName(name) {
   const parts = name.split(" | ");
   if (parts.length === 1) {
-    const kind = [[/Keys?$/, "Schlüssel"], [/Capsule/, "Kapsel"], [/Case/, "Kiste"], [/Package/, "Paket"]].find(([test]) => test.test(name));
-    return { kind: kind?.[1] ?? "Artikel", title: name, detail: "" };
+    const kind = [[/Keys?$/, t`Schlüssel`], [/Capsule/, t`Kapsel`], [/Case/, t`Kiste`], [/Package/, t`Paket`]].find(([test]) => test.test(name));
+    return { kind: kind?.[1] ?? t`Artikel`, title: name, detail: "" };
   }
   const [kind, title, ...rest] = parts;
   const wear = title.match(/^(.*) \((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/);

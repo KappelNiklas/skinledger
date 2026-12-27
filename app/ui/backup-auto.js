@@ -1,4 +1,5 @@
 /** Automatische Sicherung: packt die Daten, wenn es Zeit ist. Ordner und Dateien gehören app/backup.js. */
+import { t } from "./lib/i18n.js";
 import { packBackup } from "./backup-file.js";
 import { describeBackup, isBackupDue, notReady } from "./backup-plan.js";
 import { $, el } from "./lib/ui.js";
@@ -23,7 +24,7 @@ function render() {
   const box = $("backup-note");
   if (box.dataset.text === note) return;
   box.dataset.text = note;
-  const open = el("button", { type: "button", className: "quiet", textContent: "Einstellungen öffnen" });
+  const open = el("button", { type: "button", className: "quiet", textContent: t`Einstellungen öffnen` });
   open.addEventListener("click", () => {
     $("settings").addEventListener("toggle", () => $("auto-backup").scrollIntoView({ block: "center" }), { once: true });
     $("open-settings").click();
@@ -84,7 +85,7 @@ export async function initAutoBackup({ schema, isBusy }) {
   $("backup-choose").addEventListener("click", () => change(native.chooseBackupFolder));
   $("backup-show").addEventListener("click", async () => {
     if (await native.showBackupFolder()) return;
-    $("backup-auto-status").textContent = "Der Ordner ist gerade nicht erreichbar.";
+    $("backup-auto-status").textContent = t`Der Ordner ist gerade nicht erreichbar.`;
     $("backup-auto-status").hidden = false;
   });
   state = await native.backupState();

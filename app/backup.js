@@ -2,6 +2,7 @@
  * Automatische Sicherung: Ordnerwahl und Dateien. Das Fenster liefert nur den Inhalt, Ordner und
  * Dateiname entstehen hier. Die Wahl steht in einer eigenen Datei, denn sie gilt nur für diesen PC.
  */
+import { t } from "../extension/lib/i18n.js";
 import { open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -65,7 +66,7 @@ export function startBackup({ file, getWindow }) {
 
   async function choose(days) {
     const { canceled, filePaths: [folder] } = await dialog.showOpenDialog(getWindow(), {
-      title: "Ordner für die automatische Sicherung", buttonLabel: "Ordner wählen", defaultPath: state.folder ?? app.getPath("documents"), properties: ["openDirectory"],
+      title: t`Ordner für die automatische Sicherung`, buttonLabel: t`Ordner wählen`, defaultPath: state.folder ?? app.getPath("documents"), properties: ["openDirectory"],
     });
     if (canceled || !folder || folder === state.folder) return state;
     // Im neuen Ordner liegt noch nichts, also wird gleich gesichert.

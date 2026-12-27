@@ -1,3 +1,5 @@
+import { locale } from "./i18n.js";
+
 const NS = "http://www.w3.org/2000/svg";
 const PLOT = 220;
 const LEFT = 64;
@@ -131,8 +133,8 @@ export function drawChart(host, { buckets, sources, showEarned, yearly, format, 
   host.replaceChildren(root);
 }
 
-const dayMonth = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short", timeZone: "UTC" });
-const monthYear = new Intl.DateTimeFormat("de-DE", { month: "short", year: "numeric", timeZone: "UTC" });
+const dayMonth = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
+const monthYear = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" });
 
 function markerShape(kind, x, y) {
   const attrs = { class: "marker", fill: "var(--text)", stroke: "var(--card)", "stroke-width": 2 };

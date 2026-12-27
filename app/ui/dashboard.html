@@ -7,6 +7,7 @@
 <link rel="icon" href="icon128.png">
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="dashboard.css">
+<script type="module" src="language.js" blocking="render"></script>
 <script type="module" src="theme.js" blocking="render"></script>
 <script type="module" src="dashboard.js"></script>
 </head>
@@ -407,6 +408,10 @@
   </div>
   <ul class="result-parts" id="skin-result"></ul>
   <dl class="tiles boxed" id="skin-facts"></dl>
+  <div id="skin-gone" hidden>
+    <p id="skin-gone-text"></p>
+    <button type="button" id="skin-gone-entry">Verkauf eintragen</button>
+  </div>
   <p class="sub" id="skin-phase" hidden></p>
   <section id="skin-sale" aria-labelledby="sale-title" hidden>
     <h3 id="sale-title">Heute verkaufen <small>pro Stück, nach Gebühren</small></h3>
@@ -619,6 +624,14 @@
       </div>
       <label class="choice">Im Hintergrund weiterlaufen <input type="checkbox" role="switch" id="background"></label>
       <p class="hint">Solange es einen Alarm gibt oder große Sprünge gemeldet werden, startet SkinLedger mit Windows und bleibt nach dem Schließen neben der Uhr. Geprüft wird jede Stunde, auch ohne Browser. Ausgeschaltet prüft es nur, solange das Fenster offen ist.</p>
+    </section>
+    <section>
+      <h3>Sprache</h3>
+      <div class="row">
+        <select id="language" aria-label="Sprache"></select>
+        <button type="button" id="language-save" hidden>Übernehmen und neu starten</button>
+      </div>
+      <p class="hint">Für eine andere Sprache startet SkinLedger kurz neu. Artikelnamen bleiben englisch wie bei Steam.</p>
     </section>
     <section>
       <fieldset id="accent"><legend>Farbe</legend></fieldset>

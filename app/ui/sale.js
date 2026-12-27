@@ -1,4 +1,5 @@
 /** Was ein Verkauf heute nach Gebühren bringt, als reine Rechnung in Euro-Cent. Anzeige: view-sale.js. */
+import { t } from "./lib/i18n.js";
 
 /** Käufer zahlen den Betrag des Verkäufers plus 5 % für Steam und 10 % für CS2, siehe Steams Markt-FAQ. */
 const STEAM_FEES = [0.05, 0.1];
@@ -29,7 +30,7 @@ export function steamLimits(usdPerEur) {
 /** Wo mehr herauskommt. Die höhere Zahl allein ist kein Rat: Steam zahlt nur Guthaben. */
 export function saleVerdict(float, steam, eur) {
   if (float === null || steam === null) return "";
-  if (steam > float) return `Mehr Geld: Steam (+${eur(steam - float)}), aber nur als Guthaben.`;
-  if (float > steam) return `Mehr Geld: CSFloat (+${eur(float - steam)}), auszahlbar.`;
-  return "Beide bringen gleich viel, auszahlen lässt sich nur das Geld von CSFloat.";
+  if (steam > float) return t`Mehr Geld: Steam (+${eur(steam - float)}), aber nur als Guthaben.`;
+  if (float > steam) return t`Mehr Geld: CSFloat (+${eur(float - steam)}), auszahlbar.`;
+  return t`Beide bringen gleich viel, auszahlen lässt sich nur das Geld von CSFloat.`;
 }

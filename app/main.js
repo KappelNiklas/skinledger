@@ -1,3 +1,6 @@
+// Muss zuerst laden, siehe dort.
+import { dataFile, setLanguage } from "./language.js";
+import { language, t } from "../extension/lib/i18n.js";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -11,19 +14,14 @@ import { cameBackHidden, startUpdate } from "./update.js";
 import { loadWorld } from "./world-index.js";
 
 const ROOT = path.join(import.meta.dirname, "..");
-/** Oberfläche zuerst, dann was sie mit der Erweiterung teilt: lib, Schriften, Farben. */
-const FOLDERS = [path.join(ROOT, "app", "ui"), path.join(ROOT, "extension")];
+/** Zuerst, was die Oberfläche mit der Erweiterung teilt: lib, Schriften, Farben. Ihr eigenes lib/i18n.js ist nicht für das Fenster. */
+const FOLDERS = [path.join(ROOT, "extension"), path.join(ROOT, "app", "ui")];
 /** Der Browser kann die Erweiterung nur aus einem echten Ordner laden, nicht aus dem gepackten Programm. */
 const EXTENSION = path.join(app.isPackaged ? process.resourcesPath : ROOT, "extension");
 const HOME = "app://skinledger/dashboard.html";
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".mp3": "audio/mpeg" };
 // Nach draußen gehen aus dem Fenster nur Artikelbilder. Alles andere laden die Erweiterung und das Programm dahinter: background.js, steam-price.js und world-index.js.
 const POLICY = "default-src 'self'; img-src 'self' data: https://community.akamai.steamstatic.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'";
-
-// Eigener Datenordner, etwa zum Ausprobieren neben dem echten.
-const folder = app.commandLine.getSwitchValue("user-data-dir");
-if (folder) app.setPath("userData", path.resolve(folder));
-const dataFile = (name) => path.join(app.getPath("userData"), name);
 
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -88,7 +86,7 @@ function openWindow() {
     icon: path.join(ROOT, "extension", "icon128.png"),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f0c14" : "#f4f1f7",
     // Preise laden auch weiter, während das Fenster minimiert ist.
-    webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), backgroundThrottling: false },
+    webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), backgroundThrottling: false, additionalArguments: [`--skinledger-language=${language}`] },
   });
   window.setMenuBarVisibility(false);
   const recolor = () => window?.setTitleBarOverlay(windowButtons());
@@ -121,11 +119,11 @@ function openWindow() {
 
 // Unsichtbar, aber die Tasten gelten.
 const menu = Menu.buildFromTemplate([{
-  label: "Ansicht",
+  label: t`Ansicht`,
   submenu: [
-    { role: "reload", label: "Neu laden" }, { role: "forceReload", label: "Ganz neu laden", accelerator: "F5" },
-    { role: "resetZoom", label: "Normale Größe" }, { role: "zoomIn", label: "Größer" }, { role: "zoomIn", accelerator: "CommandOrControl+=", visible: false }, { role: "zoomOut", label: "Kleiner" },
-    { role: "togglefullscreen", label: "Vollbild" }, { role: "toggleDevTools", label: "Entwicklerwerkzeuge" },
+    { role: "reload", label: t`Neu laden` }, { role: "forceReload", label: t`Ganz neu laden`, accelerator: "F5" },
+    { role: "resetZoom", label: t`Normale Größe` }, { role: "zoomIn", label: t`Größer` }, { role: "zoomIn", accelerator: "CommandOrControl+=", visible: false }, { role: "zoomOut", label: t`Kleiner` },
+    { role: "togglefullscreen", label: t`Vollbild` }, { role: "toggleDevTools", label: t`Entwicklerwerkzeuge` },
   ],
 }]);
 
@@ -156,6 +154,7 @@ else {
     ipcMain.handle("steam-price", (event, name) => steamPrice(name));
     ipcMain.handle("item-image", (event, name) => loadItemImage(name, (url, init) => net.fetch(url, init)));
     ipcMain.handle("world-index", () => loadWorld((url, init) => net.fetch(url, init)));
+    ipcMain.on("language", (event, wanted) => setLanguage(wanted, update.restart));
     ipcMain.handle("status", () => link.status());
     ipcMain.on("send", (event, message) => link.send(message));
     ipcMain.handle("read-key", readKey);

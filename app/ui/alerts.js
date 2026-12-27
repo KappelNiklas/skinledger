@@ -1,9 +1,10 @@
+import { language, plural, t } from "./lib/i18n.js";
+
 /**
  * Preisalarme als reine Rechnung, Preise in Euro-Cent. Ein Alarm ist { name, side, target, armed }.
- * `armed` heißt: Beim nächsten Erreichen wird gemeldet. Die Datei importiert nichts, damit die
- * Tests sie ohne das Programm laden können. Anzeige und Abruf stehen in view-alerts.js.
+ * `armed` heißt: Beim nächsten Erreichen wird gemeldet. Anzeige und Abruf stehen in view-alerts.js.
  */
-export const SIDES = { below: "unter", above: "über" };
+export const goalText = ({ side, target }, eur) => (side === "above" ? t`über ${eur(target)}` : t`unter ${eur(target)}`);
 /** So weit muss der Preis hinter das Ziel zurück, bevor es wieder zählt. Sonst meldet jedes Zittern. */
 const MARGIN = 0.02;
 const MOST = 100_000_000;
@@ -11,7 +12,9 @@ const MOST_LINES = 3;
 
 /** "35", "35,5", "1.234,50 €" oder "35.50" -> Cent. Alles andere ist null, auch 0. */
 export function parsePrice(text) {
-  const plain = String(text ?? "").replace(/\s|€|EUR$/gi, "");
+  const raw = String(text ?? "").replace(/\s|€|EUR$/gi, "");
+  // Englisch trennt genau andersherum: 1,234.50. „35,50“ geht trotzdem.
+  const plain = language === "en" && !/^\d+,\d{1,2}$/.test(raw) ? raw.replace(/[.,]/g, (sign) => (sign === "." ? "," : ".")) : raw;
   const match = plain.match(/^([1-9]\d{0,2}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$/) ?? plain.match(/^(\d+)\.(\d{1,2})$/);
   if (!match) return null;
   const cents = Number(match[1].replaceAll(".", "")) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
@@ -37,7 +40,7 @@ export const setAlert = (list, { name, side, target }, price) =>
 
 /** Nur Brauchbares aus dem Speicher, der auch aus einer Sicherung stammen kann. */
 export const cleanList = (list) => (Array.isArray(list) ? list : [])
-  .filter((a) => typeof a?.name === "string" && Object.hasOwn(SIDES, a.side) && a.target > 0 && a.target <= MOST);
+  .filter((a) => typeof a?.name === "string" && ["below", "above"].includes(a.side) && a.target > 0 && a.target <= MOST);
 
 /** Vergleicht mit { Name: Preis }. Ohne Preis bleibt ein Alarm, wie er war. */
 export function checkAlerts(list, prices) {
@@ -63,9 +66,9 @@ export function latestRate(...sources) {
 
 /** Eine Meldung für alles, was gleichzeitig erreicht wurde. `open` ist der Artikel, bei mehreren leer. */
 export function describeHits(hits, eur) {
-  const goal = ({ side, target }) => `${SIDES[side]} ${eur(target)}`;
-  if (hits.length === 1) return { title: `${hits[0].name} kostet jetzt ${eur(hits[0].price)}`, body: `Dein Ziel: ${goal(hits[0])}`, open: hits[0].name };
+  const goal = (hit) => goalText(hit, eur);
+  if (hits.length === 1) return { title: t`${hits[0].name} kostet jetzt ${eur(hits[0].price)}`, body: t`Dein Ziel: ${goal(hits[0])}`, open: hits[0].name };
   const lines = hits.slice(0, MOST_LINES).map((hit) => `${hit.name}: ${eur(hit.price)} (${goal(hit)})`);
   const more = hits.length - lines.length;
-  return { title: `${hits.length} Preisalarme erreicht`, body: [...lines, ...(more ? [`und ${more} weitere`] : [])].join("\n"), open: "" };
+  return { title: plural(hits.length, "Preisalarm erreicht", "Preisalarme erreicht"), body: [...lines, ...(more ? [t`und ${more} weitere`] : [])].join("\n"), open: "" };
 }

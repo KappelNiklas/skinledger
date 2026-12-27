@@ -2,13 +2,14 @@
  * Alles, was die Browser-Erweiterung für das Programm erledigt. Die Funktionen zum Laden heißen
  * wie die in lib/ledger.js und lib/prices.js und liefern dasselbe, sie laufen nur im Browser.
  */
+import { language, t } from "./lib/i18n.js";
 import { compareVersions, extensionTask } from "./extension-version.js";
 import { BRIDGE } from "./lib/bridge.js";
 import { SourceError } from "./lib/util.js";
 
 /** So lange braucht die Erweiterung höchstens, um das Programm zu bemerken. */
 const WAIT_MS = 40000;
-export const NO_BROWSER = "Die Browser-Erweiterung meldet sich nicht. Öffne den Browser, in dem sie installiert ist, und versuche es dann erneut.";
+export const NO_BROWSER = t`Die Browser-Erweiterung meldet sich nicht. Öffne den Browser, in dem sie installiert ist, und versuche es dann erneut.`;
 
 let status = { connected: false };
 let last = 0;
@@ -25,7 +26,7 @@ export function onBrowserStatus(listener) {
 function update(next) {
   status = next;
   if (!status.connected) {
-    for (const { reject } of running.values()) reject(new SourceError("Die Verbindung zum Browser ist abgebrochen. Lass ihn beim Laden offen."));
+    for (const { reject } of running.values()) reject(new SourceError(t`Die Verbindung zum Browser ist abgebrochen. Lass ihn beim Laden offen.`));
     running.clear();
   }
   for (const listener of listeners) listener(browserStatus());
@@ -72,14 +73,14 @@ function ask(call, args = [], options = {}) {
   const plain = Object.fromEntries(Object.entries(options).filter(([key]) => !events.includes(key)));
   return new Promise((resolve, reject) => {
     running.set(id, { resolve, reject, options });
-    native.send({ id, call, args: [...args, plain], events });
+    native.send({ id, call, args: [...args, plain], events, language });
   });
 }
 
 const messageOf = (error) => {
   if (error instanceof SourceError) return error.message;
   console.error(error);
-  return `Fehler in SkinLedger: ${error.message}`;
+  return t`Fehler in SkinLedger: ${error.message}`;
 };
 
 // Bricht die Verbindung ab, bleibt wie bei jedem anderen Fehler der letzte Stand erhalten.

@@ -1,4 +1,5 @@
 /** Wunschliste: Skins, die noch fehlen, mit heutigem Preis und Zielpreis. Gerechnet wird in wishes.js, gemeldet in view-alerts.js. */
+import { t } from "./lib/i18n.js";
 import { cardName, showCards, showText } from "./lib/cards.js";
 import { sparkline } from "./lib/chart.js";
 import { symbolOf } from "./lib/item-look.js";
@@ -82,22 +83,22 @@ async function submit() {
   if (await loadNames()) readNames();
   const typed = $("wish-name").value.trim();
   const name = known.findName(typed);
-  const wrong = !typed ? "Gib einen Artikel an."
-    : name ? "" : hasNames() ? "Diesen Artikel gibt es bei CSFloat nicht. Wähle ihn aus den Vorschlägen." : "Die Liste der Artikel ist gerade nicht erreichbar. Versuche es später noch einmal.";
+  const wrong = !typed ? t`Gib einen Artikel an.`
+    : name ? "" : hasNames() ? t`Diesen Artikel gibt es bei CSFloat nicht. Wähle ihn aus den Vorschlägen.` : t`Die Liste der Artikel ist gerade nicht erreichbar. Versuche es später noch einmal.`;
   if (wrong) {
     say("name", wrong, true);
     return $("wish-name").focus();
   }
   const goal = $("wish-goal").value.trim() ? parsePrice($("wish-goal").value) : undefined;
   if (goal === null) {
-    say("goal", "Gib einen Preis ein, zum Beispiel 35,50.", true);
+    say("goal", t`Gib einen Preis ein, zum Beispiel 35,50.`, true);
     return $("wish-goal").focus();
   }
   const isNew = !wishOf(name);
   if (isNew) add(name);
   if (goal) setGoal(name, goal);
   const owned = ownedOf(name);
-  say("name", !isNew ? `Steht schon auf der Liste.${goal ? " Der Zielpreis ist geändert." : ""}` : `Hinzugefügt.${owned ? ` Davon hast du schon ${num(owned)}.` : ""}`);
+  say("name", !isNew ? t`Steht schon auf der Liste.${goal ? t` Der Zielpreis ist geändert.` : ""}` : t`Hinzugefügt.${owned ? t` Davon hast du schon ${num(owned)}.` : ""}`);
   $("wish-name").value = $("wish-goal").value = "";
   $("wish-name").focus();
   if (isNew || goal) price(name, goal ? { name, side: "below", shown: true } : null);
@@ -111,7 +112,7 @@ function remove(name) {
   removed = { wish, place, goal: removeGoal(name) };
   say("name");
   change(removeWish(state.wishes, name));
-  $("wish-undo-text").textContent = `${name} steht nicht mehr auf der Wunschliste.`;
+  $("wish-undo-text").textContent = t`${name} steht nicht mehr auf der Wunschliste.`;
   $("wish-undo").hidden = false;
   clearTimeout(timer);
   timer = setTimeout(forget, UNDO_MS);
@@ -151,10 +152,10 @@ async function findImages() {
 
 function gainLine(wish, now, got) {
   if (got) {
-    return el("span", { className: "gain flat", textContent: got.buy ? `Gekauft am ${formatDay(got.buy.date)} für ${eur(got.buy.eur)}` : "Liegt jetzt in deinem Bestand" });
+    return el("span", { className: "gain flat", textContent: got.buy ? t`Gekauft am ${formatDay(got.buy.date)} für ${eur(got.buy.eur)}` : t`Liegt jetzt in deinem Bestand` });
   }
   const moved = changeSince(wish, now);
-  if (!moved) return el("span", { className: "gain flat", textContent: now === null ? "Noch kein Vergleich möglich" : "Preis unverändert" });
+  if (!moved) return el("span", { className: "gain flat", textContent: now === null ? t`Noch kein Vergleich möglich` : t`Preis unverändert` });
   // Wer kaufen will, freut sich über einen fallenden Preis.
   const tone = moved.diff < 0 ? "up" : moved.diff > 0 ? "down" : "flat";
   return el("span", { className: `gain ${tone}` }, el("span", { textContent: resultText(moved.diff, moved.ratio, PRICE) }), ...(moved.diff ? [el("span", { textContent: signed(moved.diff) })] : []));
@@ -169,15 +170,15 @@ function wishCard(wish, got) {
   const series = state.prices[name];
   const line = series?.d.length > 1 ? sampleDays(today() - LINE_DAYS, today(), 60).map((day) => priceAt(series, day)) : [];
   const look = { icon: wish.icon, color: wish.color, ...knownLook(name) };
-  const badge = got ? ["owned", "Hast du jetzt"] : goal !== null && now !== null && now <= goal ? ["owned", "Ziel erreicht"] : null;
+  const badge = got ? ["owned", t`Hast du jetzt`] : goal !== null && now !== null && now <= goal ? ["owned", t`Ziel erreicht`] : null;
   const card = el("button", { type: "button", className: "card" },
     itemImage(look.icon, 256, look.color, symbolOf(name)),
     ...(badge ? [el("span", { className: `badge ${badge[0]}`, textContent: badge[1] })] : []),
     cardName(name),
     ...(line.length ? [sparkline(line)] : []),
-    el("span", { className: "pairs" }, pair("Beim Hinzufügen", wish.start === null ? "–" : eur(wish.start)),
-      pair(lacksPhase(name) ? "Günstigste Phase" : "Heute ab", now !== null ? eur(now) : waiting === name ? "lädt …" : "kein Angebot")),
-    el("span", { className: "wish-goal" }, el("small", { textContent: "Zielpreis" }), " ", el("b", { textContent: goal === null ? "–" : eur(goal) })),
+    el("span", { className: "pairs" }, pair(t`Beim Hinzufügen`, wish.start === null ? "–" : eur(wish.start)),
+      pair(lacksPhase(name) ? t`Günstigste Phase` : t`Heute ab`, now !== null ? eur(now) : waiting === name ? t`lädt …` : t`kein Angebot`)),
+    el("span", { className: "wish-goal" }, el("small", { textContent: t`Zielpreis` }), " ", el("b", { textContent: goal === null ? "–" : eur(goal) })),
     gainLine(wish, now, got));
   card.addEventListener("click", () => options.openSkin(name));
   const button = (textContent, className, onClick, ariaLabel) => {
@@ -190,9 +191,9 @@ function wishCard(wish, got) {
     return made;
   };
   return el("li", {}, card, ...(got ? [el("div", { className: "row" },
-    button("Von der Liste nehmen", "", () => remove(name), `${name} von der Wunschliste nehmen`),
-    button("Behalten", "quiet", () => change(state.wishes.map((one) => (one.name === name ? keepWish(one, mine(name)) : one))), `${name} auf der Wunschliste behalten`))]
-    : [button("✕", "quiet wish-remove", () => remove(name), `${name} von der Wunschliste nehmen`)]));
+    button(t`Von der Liste nehmen`, "", () => remove(name), t`${name} von der Wunschliste nehmen`),
+    button(t`Behalten`, "quiet", () => change(state.wishes.map((one) => (one.name === name ? keepWish(one, mine(name)) : one))), t`${name} auf der Wunschliste behalten`))]
+    : [button("✕", "quiet wish-remove", () => remove(name), t`${name} von der Wunschliste nehmen`)]));
 }
 
 export function renderWishes() {
@@ -202,14 +203,14 @@ export function renderWishes() {
   $("wish-empty").hidden = rows.length > 0;
   showCards($("wish-list"), rows.map(({ wish, got }) => wishCard(wish, got)));
   const times = rows.map(({ wish }) => offerNow(wish.name)?.at).filter(Boolean);
-  showText($("wish-summary"), times.length ? `„Heute ab“ ist das günstigste Angebot auf CSFloat, Stand ${timeText(Math.min(...times))}. Ein Klick auf eine Karte zeigt den Preisverlauf.` : "");
+  showText($("wish-summary"), times.length ? t`„Heute ab“ ist das günstigste Angebot auf CSFloat, Stand ${timeText(Math.min(...times))}. Ein Klick auf eine Karte zeigt den Preisverlauf.` : "");
 }
 
 /** Knopf im Fenster eines Skins. Was schon da ist, muss niemand mehr wünschen. */
 export function showWish(name) {
   const isWished = Boolean(wishOf(name));
   $("skin-wish").hidden = !isWished && ownedOf(name) > 0;
-  $("skin-wish").textContent = isWished ? "Von der Wunschliste nehmen" : "Auf die Wunschliste";
+  $("skin-wish").textContent = isWished ? t`Von der Wunschliste nehmen` : t`Auf die Wunschliste`;
 }
 
 /** Nach jeder Prüfung der Preise: Neue Wünsche bekommen ihren ersten Preis. */
@@ -226,7 +227,7 @@ export function initWishes(shared, hooks) {
   initSuggest($("wish-name"), $("wish-names"), (text) => {
     const match = searcher(text);
     return match ? bestNames(known.names, match, text) : [];
-  }, (name) => say("name", lacksPhase(name) ? "Ohne Phase im Namen gilt der Preis der günstigsten Phase." : ""));
+  }, (name) => say("name", lacksPhase(name) ? t`Ohne Phase im Namen gilt der Preis der günstigsten Phase.` : ""));
   $("wish-name").addEventListener("focus", async () => {
     readNames();
     if (await loadNames()) readNames();

@@ -4,6 +4,7 @@
  * gelaufen ist. Andere Speicher antworten dafür zu spät, die Wahl liegt in `localStorage`.
  * Programm und Erweiterung haben jeweils ihren eigenen.
  */
+import { t } from "./lib/i18n.js";
 import { CHRISTMAS, PRESETS, STANDARD, isHex, palette } from "./lib/accent.js";
 import { $, el, radioGroup } from "./lib/ui.js";
 
@@ -47,13 +48,13 @@ function apply() {
 
 /** Baut die Farbauswahl in den Einstellungen auf. Jede Wahl gilt sofort. */
 export function initAccentPicker() {
-  const field = el("input", { type: "color", id: "accent-own", ariaLabel: "Eigene Farbe wählen" });
-  const own = el("input", { type: "radio", name: "accent", value: "own", ariaLabel: "Eigene Farbe" });
+  const field = el("input", { type: "color", id: "accent-own", ariaLabel: t`Eigene Farbe wählen` });
+  const own = el("input", { type: "radio", name: "accent", value: "own", ariaLabel: t`Eigene Farbe` });
   $("accent").append(...PRESETS.map(({ id, name, colors: [light, dark] }) => {
     const dot = el("i");
     dot.style.background = `light-dark(${light}, ${dark})`;
     return el("label", { className: "swatch" }, el("input", { type: "radio", name: "accent", value: id }), dot, name);
-  }), el("div", { className: "swatch" }, own, field, "Eigene"));
+  }), el("div", { className: "swatch" }, own, field, t`Eigene`));
 
   const choose = (choice) => {
     if (isHex(choice)) localStorage.setItem(OWN_KEY, choice);

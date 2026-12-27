@@ -30,7 +30,10 @@
     ],
     "electronLanguages": [
       "de",
-      "en-US"
+      "en-GB",
+      "en-US",
+      "ru",
+      "pl"
     ],
     "win": {
       "target": "nsis",

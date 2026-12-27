@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { GAIN, gainBar, resultText } from "./result.js";
 import { delta, el, itemImage, num, signed, splitName } from "./ui.js";
 
@@ -9,11 +10,11 @@ export const searchText = (name) => `${name} ${splitName(name).kind}`;
  * (`gain.unsure`) steht ohne Farbe da.
  */
 export function gainText(gain, { note = "", words = GAIN } = {}) {
-  if (!gain) return el("span", { className: "gain flat", textContent: "Kaufpreis unbekannt" });
+  if (!gain) return el("span", { className: "gain flat", textContent: t`Kaufpreis unbekannt` });
   const cents = Math.round(gain.diff);
   if (gain.unsure) {
-    return el("span", { className: "gain flat", title: "Die Phase dieses Dopplers steht nicht fest. Kauf oder Preis können zu einer anderen gehören, dann ist das Ergebnis ein ganz anderes." },
-      el("span", { textContent: `Unsicher: ${resultText(cents, gain.ratio, words)}${note}` }), ...(cents ? [el("span", { className: "delta", textContent: `≈ ${signed(cents)}` })] : []));
+    return el("span", { className: "gain flat", title: t`Die Phase dieses Dopplers steht nicht fest. Kauf oder Preis können zu einer anderen gehören, dann ist das Ergebnis ein ganz anderes.` },
+      el("span", { textContent: t`Unsicher: ${resultText(cents, gain.ratio, words) + note}` }), ...(cents ? [el("span", { className: "delta", textContent: `≈ ${signed(cents)}` })] : []));
   }
   return el("span", { className: `gain ${cents > 0 ? "up" : cents < 0 ? "down" : "flat"}` },
     el("span", { textContent: resultText(cents, gain.ratio, words) + note }), ...(cents ? [delta(cents)] : []));
@@ -62,7 +63,7 @@ export function showNothing(host, input, content) {
   host.hidden = !content;
   if (!content) return;
   const { title, text, actions = [] } = content;
-  const buttons = [...actions, ["Suche leeren", () => clearSearch(input)]].map(([textContent, run], i) => {
+  const buttons = [...actions, [t`Suche leeren`, () => clearSearch(input)]].map(([textContent, run], i) => {
     const button = el("button", { type: "button", className: i < actions.length ? "" : "quiet", textContent });
     button.addEventListener("click", () => {
       run();

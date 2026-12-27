@@ -1,10 +1,11 @@
+import { plural, t } from "./lib/i18n.js";
 import { BackupError, backupName, hasData, packBackup, parseBackup } from "./backup-file.js";
 import { $, el, formatDay, num } from "./lib/ui.js";
 import { store } from "./store.js";
 
 /** Länger als beim Löschen, denn vor dem zweiten Klick gibt es etwas zu lesen. */
 const CONFIRM_MS = 15000;
-const BUSY = "SkinLedger aktualisiert gerade. Warte, bis das fertig ist, und versuche es dann noch einmal.";
+const BUSY = t`SkinLedger aktualisiert gerade. Warte, bis das fertig ist, und versuche es dann noch einmal.`;
 
 // „Sicherung laden“ gibt es in den Einstellungen und auf den Startseiten.
 const loadButtons = document.querySelectorAll("[data-backup-load]");
@@ -27,7 +28,7 @@ function wait(backup) {
   clearTimeout(timer);
   waiting = backup;
   for (const button of loadButtons) {
-    button.textContent = backup ? "Wirklich ersetzen?" : "Sicherung laden";
+    button.textContent = backup ? t`Wirklich ersetzen?` : t`Sicherung laden`;
     button.classList.toggle("danger", Boolean(backup));
   }
   if (backup) timer = setTimeout(reset, CONFIRM_MS);
@@ -48,7 +49,7 @@ async function save() {
   if (options.isSyncing()) return say(BUSY, "bad");
   try {
     const saved = await store.all();
-    if (!hasData(saved)) return say("Es gibt noch keine Daten zum Sichern.", "bad");
+    if (!hasData(saved)) return say(t`Es gibt noch keine Daten zum Sichern.`, "bad");
     const text = packBackup(saved, { ...localStorage }, options.schema);
     // Eine Sicherung, die sich nicht laden lässt, soll nicht erst auf dem neuen PC auffallen.
     parseBackup(text, options.schema);
@@ -57,7 +58,7 @@ async function save() {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (error) {
     console.error(error);
-    say("Die Sicherung ließ sich nicht erstellen.", "bad");
+    say(t`Die Sicherung ließ sich nicht erstellen.`, "bad");
   }
 }
 
@@ -66,7 +67,7 @@ async function restore({ data, look }) {
   try {
     await store.replace(data, options.keep);
   } catch (error) {
-    return fail(error, "Die Sicherung ließ sich nicht laden. Deine bisherigen Daten sind noch da.");
+    return fail(error, t`Die Sicherung ließ sich nicht laden. Deine bisherigen Daten sind noch da.`);
   }
   try {
     localStorage.clear();
@@ -81,9 +82,9 @@ async function open(file) {
     const backup = parseBackup(await file.text(), options.schema);
     if (!hasData(await store.all())) return await restore(backup);
     wait(backup);
-    say(`Die Sicherung vom ${formatDay(backup.savedAt)} enthält ${num(backup.entries)} ${backup.entries === 1 ? "Eintrag" : "Einträge"}. Sie ersetzt alles, was jetzt gespeichert ist.`);
+    say(t`Die Sicherung vom ${formatDay(backup.savedAt)} enthält ${plural(backup.entries, "Eintrag", "Einträge")}. Sie ersetzt alles, was jetzt gespeichert ist.`);
   } catch (error) {
-    fail(error, "Die Datei lässt sich nicht lesen.");
+    fail(error, t`Die Datei lässt sich nicht lesen.`);
   }
 }
 

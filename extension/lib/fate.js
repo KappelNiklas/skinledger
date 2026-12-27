@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { realEvents } from "./stock.js";
 
 // Liest aus dem Inventarverlauf, woher Artikel kamen und was aus ihnen wurde. Grundlage sind Steams
@@ -177,35 +178,42 @@ export function fatesOf(lost, sizes, since = -Infinity) {
   });
 }
 
+/** So geht weg, was auf einer anderen Seite oder an Freunde verkauft wird. Den Steam-Markt lädt SkinLedger selbst. */
+const MAYBE_SOLD = ["given", "swapped", "unclear"];
+/** Ob unter den verschwundenen Stücken eines Postens ein Verkauf sein kann, den niemand eingetragen hat. */
+export const maybeSold = ({ status, fates }) => status === "gone" && fates.some(({ kind }) => MAYBE_SOLD.includes(kind));
+/** Wann das nächste davon wegging, null wenn der Verlauf es nicht verrät. Ein Verkauf gilt immer für das älteste. */
+export const goneTime = (lost) => lost.find(({ kind }) => MAYBE_SOLD.includes(kind))?.time ?? null;
+
 /** [kurz für das Schild, ausführlich] */
 const FATES = {
-  tradeup: ["Trade-Up", "im Trade-Up verwendet"],
-  opened: ["Geöffnet", "geöffnet"],
-  applied: ["Angebracht", "angebracht"],
-  swapped: ["Weggetauscht", "weggetauscht"],
-  given: ["Abgegeben", "per Trade abgegeben"],
-  storage: ["Eingelagert", "in eine Lagereinheit gelegt"],
-  listed: ["Am Markt", "am Steam-Markt angeboten"],
-  sold: ["Verkauft", "am Steam-Markt verkauft"],
-  deleted: ["Gelöscht", "gelöscht"],
-  used: ["Verbraucht", "verbraucht"],
-  unclear: ["Nicht mehr da", "Verbleib unklar"],
+  tradeup: [t`Trade-Up`, t`im Trade-Up verwendet`],
+  opened: [t`Geöffnet`, t`geöffnet`],
+  applied: [t`Angebracht`, t`angebracht`],
+  swapped: [t`Weggetauscht`, t`weggetauscht`],
+  given: [t`Abgegeben`, t`per Trade abgegeben`],
+  storage: [t`Eingelagert`, t`in eine Lagereinheit gelegt`],
+  listed: [t`Am Markt`, t`am Steam-Markt angeboten`],
+  sold: [t`Verkauft`, t`am Steam-Markt verkauft`],
+  deleted: [t`Gelöscht`, t`gelöscht`],
+  used: [t`Verbraucht`, t`verbraucht`],
+  unclear: [t`Nicht mehr da`, t`Verbleib unklar`],
 };
-const wordsFor = (kind, name) => (kind === "opened" && /\bKey$/.test(name) ? ["Verbraucht", "zum Öffnen verbraucht"] : FATES[kind]);
+const wordsFor = (kind, name) => (kind === "opened" && /\bKey$/.test(name) ? [t`Verbraucht`, t`zum Öffnen verbraucht`] : FATES[kind]);
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 export const fateBadge = (fates, name) => (fates?.length === 1 ? wordsFor(fates[0].kind, name)[0] : FATES.unclear[0]);
 
 /** „Im Trade-Up verwendet“ oder „3× geöffnet, 1× vermutlich weggetauscht“. */
 export const fateText = (fates, name) => capital((fates?.length ? fates : [{ kind: "unclear", count: 1, sure: false }])
-  .map(({ kind, count, sure }, _, all) => `${all.length > 1 ? `${count}× ` : ""}${sure || kind === "unclear" ? "" : "vermutlich "}${wordsFor(kind, name)[1]}`).join(", "));
+  .map(({ kind, count, sure }, _, all) => `${all.length > 1 ? `${count}× ` : ""}${sure || kind === "unclear" ? "" : `${t`vermutlich`} `}${wordsFor(kind, name)[1]}`).join(", "));
 
 export const ORIGIN_NAMES = {
-  opened: "Kisteninhalt", drop: "Drop", reward: "Belohnung", tradeup: "Trade-Up", trade: "Ertauscht",
-  gift: "Geschenk", shop: "Steam-Shop", terminal: "Terminal", unclear: "Unbekannt",
+  opened: t`Kisteninhalt`, drop: t`Drop`, reward: t`Belohnung`, tradeup: t`Trade-Up`, trade: t`Ertauscht`,
+  gift: t`Geschenk`, shop: t`Steam-Shop`, terminal: t`Terminal`, unclear: t`Unbekannt`,
 };
 
 export function originText(got) {
   const kinds = [...new Set((got ?? []).map((piece) => piece.kind))];
-  return kinds.length > 1 ? "Verschieden" : ORIGIN_NAMES[kinds[0]] ?? null;
+  return kinds.length > 1 ? t`Verschieden` : ORIGIN_NAMES[kinds[0]] ?? null;
 }

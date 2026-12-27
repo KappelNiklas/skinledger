@@ -23,6 +23,7 @@ Die Käufe, Bestände und Verläufe auf den Bildern sind erfunden.
 - **Hat es sich gelohnt?** Vergleicht deine Skins mit demselben Geld in einem nachgebildeten Welt-ETF.
 - **Verkaufshilfe:** was ein Verkauf nach Gebühren bringt, bei CSFloat und am Steam-Markt.
 - **Käufe von anderen Seiten:** selbst eintragen, aus einer CSV- oder JSON-Datei einlesen oder im Browser mit „Diese Seite übernehmen“ holen.
+- **Vier Sprachen:** Deutsch, Englisch, Russisch und Polnisch, umzustellen in den Einstellungen.
 - **Sicherung:** alle Daten in einer Datei, auf Wunsch jede Woche oder jeden Monat von selbst.
 
 ![„Hat es sich gelohnt?“: Skins und Welt-ETF im Verlauf](docs/bilder/gelohnt.png)
@@ -37,7 +38,7 @@ Du brauchst Windows und Brave, Chrome oder Edge. Gelesen werden deine Daten übe
 4. **Anmelden:** Melde dich im selben Browser bei [steamcommunity.com](https://steamcommunity.com), [store.steampowered.com](https://store.steampowered.com) und, falls du es benutzt, [csfloat.com](https://csfloat.com) an.
 5. **Daten laden:** Steht in SkinLedger „Browser verbunden“, klicke auf „Aktualisieren“. Das erste Mal dauert ein paar Minuten, lass den Browser so lange offen.
 
-Neue Versionen meldet SkinLedger selbst, ein Klick installiert sie.
+Neue Versionen meldet SkinLedger selbst, ein Klick installiert sie. Die Erweiterung aktualisiert sich dabei mit, solange sie aus dem Ordner geladen ist, den SkinLedger dir genannt hat.
 
 ## Gut zu wissen
 

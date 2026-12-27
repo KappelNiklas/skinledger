@@ -1,5 +1,6 @@
 /** Preisalarme und große Sprünge: Felder im Skin, Übersicht in den Einstellungen und die stündliche Prüfung. */
-import { SIDES, checkAlerts, cleanList, describeHits, findAlert, latestRate, parsePrice, rearmAt, removeAlert, setAlert } from "./alerts.js";
+import { locale, t } from "./lib/i18n.js";
+import { goalText, checkAlerts, cleanList, describeHits, findAlert, latestRate, parsePrice, rearmAt, removeAlert, setAlert } from "./alerts.js";
 import { JUMPS, LEAST, checkJumps, cleanJumps, describeJumps, noJumps, percent, recentJumps } from "./jumps.js";
 import { SALE_FEE } from "./lib/csfloat.js";
 import { hasPhase, lacksPhase } from "./lib/phases.js";
@@ -47,8 +48,8 @@ export function offerNow(name) {
 
 export function timeText(at) {
   const date = new Date(at);
-  const day = date.toDateString() === new Date().toDateString() ? "heute" : `am ${formatDay(date)}`;
-  return `${day} um ${date.toLocaleTimeString("de-DE", { timeStyle: "short" })} Uhr`;
+  const time = date.toLocaleTimeString(locale, { timeStyle: "short" });
+  return date.toDateString() === new Date().toDateString() ? t`heute um ${time} Uhr` : t`am ${formatDay(date)} um ${time} Uhr`;
 }
 
 // ---------- Prüfen
@@ -59,7 +60,7 @@ function report(hits, just) {
   const news = hits.filter((hit) => !(isSeen && just.name === hit.name && just.side === hit.side));
   if (!news.length) return;
   const note = describeHits(news, eur);
-  const doppler = news.some((hit) => lacksPhase(hit.name)) ? "\nDoppler ohne Phase im Namen: Preis der günstigsten Phase." : "";
+  const doppler = news.some((hit) => lacksPhase(hit.name)) ? `\n${t`Doppler ohne Phase im Namen: Preis der günstigsten Phase.`}` : "";
   native.notify({ ...note, body: note.body + doppler });
 }
 
@@ -118,29 +119,31 @@ const reportBackground = () => native.background(saved.background && isActive(),
 export function alertMark(name) {
   const mine = saved.list.filter((a) => a.name === name);
   if (!mine.length) return [];
-  const mark = el("span", { className: "alert-mark", title: `Preisalarm ${mine.map(goalText).join(" und ")}` });
+  const mark = el("span", { className: "alert-mark", title: t`Preisalarm ${mine.map((alert) => goalText(alert, eur)).join(t` und `)}` });
   mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15zM10 21h4"/></svg>';
-  mark.append(el("span", { className: "sr", textContent: "Preisalarm" }));
+  mark.append(el("span", { className: "sr", textContent: t`Preisalarm` }));
   return [mark];
 }
 
-const goalText = ({ side, target }) => `${SIDES[side]} ${eur(target)}`;
-
 function noteText(alert) {
-  if (alert.armed) return `Du bekommst eine Meldung, sobald der Preis ${eur(alert.target)} oder ${alert.side === "above" ? "mehr" : "weniger"} erreicht.`;
-  const [back, again] = alert.side === "above" ? ["fällt", "steigt"] : ["steigt", "fällt"];
-  return `Schon erreicht. Gemeldet wird erst, wenn der Preis auf ${eur(rearmAt(alert))} ${back} und danach wieder ${again}.`;
+  const above = alert.side === "above";
+  if (alert.armed) {
+    return above ? t`Du bekommst eine Meldung, sobald der Preis ${eur(alert.target)} oder mehr erreicht.`
+      : t`Du bekommst eine Meldung, sobald der Preis ${eur(alert.target)} oder weniger erreicht.`;
+  }
+  return above ? t`Schon erreicht. Gemeldet wird erst, wenn der Preis auf ${eur(rearmAt(alert))} fällt und danach wieder steigt.`
+    : t`Schon erreicht. Gemeldet wird erst, wenn der Preis auf ${eur(rearmAt(alert))} steigt und danach wieder fällt.`;
 }
 
 function renderForms() {
   if (current === null) return;
   const offer = offerNow(current);
-  const text = offer ? `Günstigstes Angebot${lacksPhase(current) ? " aller Phasen" : ""}: ${eur(offer.price)}` : "Gerade ist kein Angebot bekannt.";
-  $("alert-offer").textContent = text + (offer?.at && Date.now() - offer.at > DAY ? ` (Stand ${formatDay(new Date(offer.at))})` : "");
+  const text = offer ? lacksPhase(current) ? t`Günstigstes Angebot aller Phasen: ${eur(offer.price)}` : t`Günstigstes Angebot: ${eur(offer.price)}` : t`Gerade ist kein Angebot bekannt.`;
+  $("alert-offer").textContent = text + (offer?.at && Date.now() - offer.at > DAY ? t` (Stand ${formatDay(new Date(offer.at))})` : "");
   for (const form of forms()) {
     const alert = findAlert(saved.list, current, form.dataset.side);
     const note = form.querySelector(".hint");
-    form.querySelector("button:not(.quiet)").textContent = alert ? "Ändern" : "Setzen";
+    form.querySelector("button:not(.quiet)").textContent = alert ? t`Ändern` : t`Setzen`;
     form.querySelector(".quiet").hidden = !alert;
     if (!form.classList.contains("wrong")) note.textContent = alert ? noteText(alert) : "";
   }
@@ -150,7 +153,7 @@ function renderForms() {
 function fillForm(form) {
   const alert = findAlert(saved.list, current, form.dataset.side);
   const input = form.querySelector("input");
-  input.value = alert ? (alert.target / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 }) : "";
+  input.value = alert ? (alert.target / 100).toLocaleString(locale, { minimumFractionDigits: 2 }) : "";
   mark(form, false);
 }
 
@@ -183,34 +186,34 @@ function renderJumps() {
   const rows = rate ? recentJumps(saved.jumps, Date.now()) : [];
   $("jump-share").value = share;
   $("jump-list").replaceChildren(...rows.map((jump) => el("li", {}, el("div", {}, skinLink(jump.name),
-    el("small", { textContent: `${percent(jump)} % ${jump.side === "up" ? "gestiegen" : "gefallen"}: ${eur(jump.to / rate.value)} statt ${eur(jump.from / rate.value)}, ${timeText(jump.at)}` })))));
+    el("small", { textContent: `${jump.side === "up" ? t`${percent(jump)} % gestiegen` : t`${percent(jump)} % gefallen`}: ${t`${eur(jump.to / rate.value)} statt ${eur(jump.from / rate.value)}`}, ${timeText(jump.at)}` })))));
   $("jump-list").hidden = !rows.length;
   $("jump-note").hidden = !share;
-  $("jump-note").textContent = !owned().length ? "Dafür fehlt noch dein Inventar. Klicke auf „Aktualisieren“."
-    : rows.length ? "In den letzten 7 Tagen gemeldet:"
-    : Object.keys(items).length ? "In den letzten 7 Tagen gab es keinen großen Sprung." : "Die Preise werden ab jetzt gesammelt. Die erste Meldung kommt frühestens morgen.";
+  $("jump-note").textContent = !owned().length ? t`Dafür fehlt noch dein Inventar. Klicke auf „Aktualisieren“.`
+    : rows.length ? t`In den letzten 7 Tagen gemeldet:`
+    : Object.keys(items).length ? t`In den letzten 7 Tagen gab es keinen großen Sprung.` : t`Die Preise werden ab jetzt gesammelt. Die erste Meldung kommt frühestens morgen.`;
 }
 
 function renderOverview() {
   const { list } = saved;
-  $("alert-list").replaceChildren(...[...list].sort((a, b) => a.name.localeCompare(b.name, "de") || b.side.localeCompare(a.side)).map((alert) => {
+  $("alert-list").replaceChildren(...[...list].sort((a, b) => a.name.localeCompare(b.name, locale) || b.side.localeCompare(a.side)).map((alert) => {
     const offer = offerNow(alert.name);
-    const remove = el("button", { type: "button", className: "quiet", textContent: "Entfernen", ariaLabel: `Preisalarm ${goalText(alert)} für ${alert.name} entfernen` });
+    const remove = el("button", { type: "button", className: "quiet", textContent: t`Entfernen`, ariaLabel: t`Preisalarm ${goalText(alert, eur)} für ${alert.name} entfernen` });
     remove.addEventListener("click", () => {
       drop(alert.name, alert.side);
       // Der Knopf ist danach weg, der Fokus soll es nicht sein.
       ($("alert-list").querySelector(".quiet") ?? $("background")).focus();
     });
-    const now = offer ? `, jetzt ${eur(offer.price)}` : ", gerade kein Angebot bekannt";
-    return el("li", {}, el("div", {}, skinLink(alert.name), el("small", { textContent: `${goalText(alert)}${now}${lacksPhase(alert.name) ? " (günstigste Phase)" : ""}${alert.armed ? "" : ", schon erreicht"}` })), remove);
+    const now = offer ? t`, jetzt ${eur(offer.price)}` : t`, gerade kein Angebot bekannt`;
+    return el("li", {}, el("div", {}, skinLink(alert.name), el("small", { textContent: `${goalText(alert, eur)}${now}${lacksPhase(alert.name) ? t` (günstigste Phase)` : ""}${alert.armed ? "" : t`, schon erreicht`}` })), remove);
   }));
   $("alert-list").hidden = !list.length;
   $("alert-check").hidden = !isActive();
-  const last = saved.checkedAt ? `Zuletzt geprüft: ${timeText(saved.checkedAt)}.` : "Noch nicht geprüft.";
+  const last = saved.checkedAt ? t`Zuletzt geprüft: ${timeText(saved.checkedAt)}.` : t`Noch nicht geprüft.`;
   $("alert-checked").textContent = [
-    list.length ? "" : "Du hast noch keinen Preisalarm. Öffne einen Skin oder setze einen Wunsch auf die Wunschliste, dort legst du einen an.",
+    list.length ? "" : t`Du hast noch keinen Preisalarm. Öffne einen Skin oder setze einen Wunsch auf die Wunschliste, dort legst du einen an.`,
     isActive() ? last : "",
-    isActive() && failed ? "Der letzte Versuch hat nicht geklappt, der nächste kommt von selbst." : "",
+    isActive() && failed ? t`Der letzte Versuch hat nicht geklappt, der nächste kommt von selbst.` : "",
   ].filter(Boolean).join(" ");
   renderJumps();
   $("background").checked = saved.background;
@@ -264,7 +267,7 @@ function submit(form) {
   const target = parsePrice(form.querySelector("input").value);
   mark(form, target === null);
   if (target === null) {
-    form.querySelector(".hint").textContent = "Gib einen Preis ein, zum Beispiel 35,50.";
+    form.querySelector(".hint").textContent = t`Gib einen Preis ein, zum Beispiel 35,50.`;
     form.querySelector("input").focus();
     return;
   }
@@ -282,7 +285,7 @@ export async function initAlerts(shared, stored, hooks) {
   for (const key of Object.keys(saved)) saved[key] = stored?.[key] ?? saved[key];
   saved.list = cleanList(saved.list);
   saved.jumps = cleanJumps(saved.jumps);
-  $("alert-hint").textContent = `Verglichen wird mit dem günstigsten Angebot auf CSFloat. Ein Verkauf bringt etwas weniger, davon gehen ${shareText(SALE_FEE)} Gebühr ab.`;
+  $("alert-hint").textContent = t`Verglichen wird mit dem günstigsten Angebot auf CSFloat. Ein Verkauf bringt etwas weniger, davon gehen ${shareText(SALE_FEE)} Gebühr ab.`;
   for (const form of forms()) {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -297,11 +300,11 @@ export async function initAlerts(shared, stored, hooks) {
   $("open-settings").addEventListener("click", renderOverview);
   $("alert-check").addEventListener("click", async () => {
     $("alert-check").disabled = true;
-    $("alert-checked").textContent = "Preise werden geprüft …";
+    $("alert-checked").textContent = t`Preise werden geprüft …`;
     await check({ fresh: true });
     $("alert-check").disabled = false;
   });
-  $("jump-hint").textContent = `Für Artikel in deinem Bestand ab ${eur(LEAST)}, verglichen mit dem günstigsten Angebot vor einer Woche. Gemeldet wird, wenn die nächste Prüfung den Sprung bestätigt, je Artikel und Richtung einmal pro Woche. Doppler sind nicht dabei.`;
+  $("jump-hint").textContent = t`Für Artikel in deinem Bestand ab ${eur(LEAST)}, verglichen mit dem günstigsten Angebot vor einer Woche. Gemeldet wird, wenn die nächste Prüfung den Sprung bestätigt, je Artikel und Richtung einmal pro Woche. Doppler sind nicht dabei.`;
   $("jump-share").addEventListener("change", () => {
     const share = Number($("jump-share").value);
     // Ein- und Ausschalten beginnt von vorn, sonst käme eine Meldung aus altem Stand.
@@ -330,7 +333,7 @@ export async function initAlerts(shared, stored, hooks) {
     if (!hidden || saved.told) return;
     saved.told = true;
     save().catch(console.error);
-    native.notify({ title: "SkinLedger läuft weiter", body: "Es prüft weiter die Preise. Du findest es unten rechts neben der Uhr.", open: "" });
+    native.notify({ title: t`SkinLedger läuft weiter`, body: t`Es prüft weiter die Preise. Du findest es unten rechts neben der Uhr.`, open: "" });
   });
   if (await native.hidden()) options.onHidden(true);
   refresh();

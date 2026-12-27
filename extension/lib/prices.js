@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { SourceError } from "./util.js";
 import { loadSalesHistory } from "./csfloat.js";
 import { rateOn } from "./rates.js";
@@ -123,7 +124,7 @@ export function priceAt(series, day) {
  */
 export async function loadPrice(name, { offer = null, ...options } = {}) {
   const rows = await loadSalesHistory(name, options);
-  if (!Array.isArray(rows)) throw new SourceError("CSFloat liefert den Preisverlauf in einem unerwarteten Format.");
+  if (!Array.isArray(rows)) throw new SourceError(t`CSFloat liefert den Preisverlauf in einem unerwarteten Format.`);
   const at = options.now ?? Date.now();
   return { at, offer, ...compact(rows, at) };
 }

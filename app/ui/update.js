@@ -1,4 +1,5 @@
 /** Symbol für eine neue Version. Geladen und installiert wird in app/update.js. */
+import { t } from "./lib/i18n.js";
 import { $, el } from "./lib/ui.js";
 import { describeUpdate } from "./update-text.js";
 
@@ -25,7 +26,7 @@ function render() {
     box.dataset.text = note ?? "";
     const item = el("li", { className: state.failed ? "bad" : "" }, note ?? "");
     if (state.failed) {
-      const again = el("button", { type: "button", className: "quiet", textContent: "Noch einmal laden" });
+      const again = el("button", { type: "button", className: "quiet", textContent: t`Noch einmal laden` });
       again.addEventListener("click", () => native.downloadUpdate());
       item.append(again);
     }

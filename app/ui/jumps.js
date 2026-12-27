@@ -1,3 +1,5 @@
+import { plural, t } from "./lib/i18n.js";
+
 /**
  * Große Preissprünge im eigenen Bestand als reine Rechnung, Preise in US-Cent. So täuscht der
  * Wechselkurs keinen Sprung vor. Gespeichert wird { share, at, items }: ab wie viel Prozent gemeldet
@@ -97,12 +99,12 @@ export const recentJumps = (jumps, now) => Object.entries(jumps.items)
 
 /** Eine Meldung für alle Sprünge einer Prüfung. `eur` macht aus US-Cent einen Text in Euro. */
 export function describeJumps(hits, eur) {
-  const prices = ({ from, to }) => `${eur(to)} statt ${eur(from)}`;
+  const prices = ({ from, to }) => t`${eur(to)} statt ${eur(from)}`;
   if (hits.length === 1) {
     const [hit] = hits;
-    return { title: `${hit.name} ist diese Woche um ${percent(hit)} % ${hit.side === "up" ? "gestiegen" : "gefallen"}`, body: `Günstigstes Angebot: ${prices(hit)}`, open: hit.name };
+    return { title: hit.side === "up" ? t`${hit.name} ist diese Woche um ${percent(hit)} % gestiegen` : t`${hit.name} ist diese Woche um ${percent(hit)} % gefallen`, body: t`Günstigstes Angebot: ${prices(hit)}`, open: hit.name };
   }
   const lines = hits.slice(0, MOST_LINES).map((hit) => `${hit.name}: ${hit.side === "up" ? "+" : "−"}${percent(hit)} %, ${prices(hit)}`);
   const more = hits.length - lines.length;
-  return { title: `${hits.length} große Preissprünge diese Woche`, body: [...lines, ...(more ? [`und ${more} weitere`] : [])].join("\n"), open: JUMPS };
+  return { title: plural(hits.length, "großer Preissprung diese Woche", "große Preissprünge diese Woche"), body: [...lines, ...(more ? [t`und ${more} weitere`] : [])].join("\n"), open: JUMPS };
 }

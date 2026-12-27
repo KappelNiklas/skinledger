@@ -1,3 +1,4 @@
+import { language, locale, t } from "./i18n.js";
 import { HEAD, SourceError } from "./util.js";
 import { loadMarketHistory, normalizeMarketItem } from "./steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "./steam-store.js";
@@ -9,15 +10,15 @@ import { dayKey, loadRates, rateOn } from "./rates.js";
 
 /** Reihenfolge legt auch die Farben im Diagramm fest. */
 export const SOURCES = [
-  { id: "market", name: "Steam-Markt" },
-  { id: "shop", name: "Steam-Shop" },
+  { id: "market", name: t`Steam-Markt` },
+  { id: "shop", name: t`Steam-Shop` },
   { id: "csfloat", name: "CSFloat" },
 ];
 /**
  * Was die Person selbst einträgt, etwa Käufe bei Skinport oder unter Freunden. Gehört bewusst nicht
  * zu SOURCES: Es wird nie geladen und liegt im Speicher getrennt unter „manual“, siehe app/ui/manual.js.
  */
-export const MANUAL = { id: "manual", name: "Eigene Einträge" };
+export const MANUAL = { id: "manual", name: t`Eigene Einträge` };
 export const ALL_SOURCES = [...SOURCES, MANUAL];
 
 const slim = (e) => ({
@@ -38,7 +39,7 @@ const slim = (e) => ({
 /** Weniger Einträge als von der Quelle angekündigt gilt auch ohne Fehlermeldung als unvollständig. */
 function problemOf({ items, total, error, partial }) {
   if (error || partial || total === null || items.length >= total) return error;
-  return new SourceError(`Nur ${items.length} von ${total} Einträgen geladen.`);
+  return new SourceError(t`Nur ${items.length} von ${total} Einträgen geladen.`);
 }
 
 const pick = (list, field) => Object.fromEntries(list.filter((e) => e[field]).map((e) => [e.name, e[field]]));
@@ -81,10 +82,10 @@ function ownersOf({ items, partial }, field, last) {
  * einträgt, hat sich schon entschieden.
  */
 function checkAccount(owners, previous) {
-  if (new Set(owners).size > 1) throw new SourceError("Während des Ladens hat bei CSFloat das Konto gewechselt. Klicke noch einmal auf „Aktualisieren“.");
+  if (new Set(owners).size > 1) throw new SourceError(t`Während des Ladens hat bei CSFloat das Konto gewechselt. Klicke noch einmal auf „Aktualisieren“.`);
   const known = previous?.fullAt === 0 ? null : previous?.steamId;
   if (known && owners[0] !== known) {
-    throw new SourceError("Im Browser ist bei CSFloat ein anderes Konto angemeldet als bisher. Melde dich dort mit dem bisherigen an. Soll das neue Konto gelten, klicke in den Einstellungen auf „Käufe und Verkäufe neu laden“.");
+    throw new SourceError(t`Im Browser ist bei CSFloat ein anderes Konto angemeldet als bisher. Melde dich dort mit dem bisherigen an. Soll das neue Konto gelten, klicke in den Einstellungen auf „Käufe und Verkäufe neu laden“.`);
   }
 }
 
@@ -175,7 +176,7 @@ export const forgetMarks = (ledger) => Object.fromEntries(Object.entries(ledger)
 const messageOf = (error) => {
   if (error instanceof SourceError) return error.message;
   console.error(error);
-  return `Fehler in SkinLedger: ${error.message}`;
+  return t`Fehler in SkinLedger: ${error.message}`;
 };
 
 /**
@@ -293,8 +294,8 @@ export function toCash(ledger, rates) {
 }
 
 const monthIndex = (d) => d.getFullYear() * 12 + d.getMonth();
-const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
-const MONTHS_LONG = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const MONTHS = [t`Jan`, t`Feb`, t`Mär`, t`Apr`, t`Mai`, t`Jun`, t`Jul`, t`Aug`, t`Sep`, t`Okt`, t`Nov`, t`Dez`];
+const MONTHS_LONG = [t`Januar`, t`Februar`, t`März`, t`April`, t`Mai`, t`Juni`, t`Juli`, t`August`, t`September`, t`Oktober`, t`November`, t`Dezember`];
 
 /** Zeitraum als Monatsindizes, beide Enden eingeschlossen. */
 export function periodRange(period, entries, now = new Date()) {
@@ -387,21 +388,23 @@ export function monthlyFlow(entries, period, now = new Date(), cash = []) {
   return months;
 }
 
-const KIND_NAMES = { purchase: "Kauf", sale: "Verkauf", refund: "Erstattung" };
+const KIND_NAMES = { purchase: t`Kauf`, sale: t`Verkauf`, refund: t`Erstattung` };
 
 export function toCsv(entries) {
-  const amount = (cents) => (cents / 100).toFixed(2).replace(".", ",");
+  // Tabellenprogramme erwarten im Englischen Punkt und Komma, sonst Komma und Semikolon.
+  const [point, separator] = language === "en" ? [".", ","] : [",", ";"];
+  const amount = (cents) => (cents / 100).toFixed(2).replace(".", point);
   const cell = (value) => {
     let s = String(value ?? "");
     // Tabellenprogramme würden solche Texte sonst als Formel ausführen.
-    if (/^[=+@\t]/.test(s) || /^-(?![\d,]+$)/.test(s)) s = `'${s}`;
-    return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    if (/^[=+@\t]/.test(s) || /^-(?![\d,.]+$)/.test(s)) s = `'${s}`;
+    return /["\r\n]/.test(s) || s.includes(separator) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const name = Object.fromEntries(ALL_SOURCES.map((s) => [s.id, s.name]));
   const rows = entries.map((e) => [
-    e.date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }),
+    e.date.toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" }),
     name[e.source], KIND_NAMES[e.kind], e.name, amount(e.eur), amount(e.cents), e.currency, e.feeCents ? amount(e.feeCents) : "", e.count ?? "", e.place ?? "",
   ]);
-  const head = ["Datum", "Quelle", "Art", "Artikel", "Betrag EUR", "Originalbetrag", "Originalwährung", "Verkaufsgebühr (Originalwährung)", "Stück (eigene Einträge)", "Wo (eigene Einträge)"];
-  return "\ufeff" + [head, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");
+  const head = [t`Datum`, t`Quelle`, t`Art`, t`Artikel`, t`Betrag EUR`, t`Originalbetrag`, t`Originalwährung`, t`Verkaufsgebühr (Originalwährung)`, t`Stück (eigene Einträge)`, t`Wo (eigene Einträge)`];
+  return "\ufeff" + [head, ...rows].map((r) => r.map(cell).join(separator)).join("\r\n");
 }

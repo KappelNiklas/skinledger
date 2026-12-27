@@ -1,3 +1,4 @@
+import { LANGUAGES, language, t } from "./lib/i18n.js";
 import { SOURCES, forgetMarks, manualTime, ratesMissing, singlePieces, toCash, toEntries, withoutLogin } from "./lib/ledger.js";
 import { buildSeries, converter, isCheap, isFresh, isStale, today } from "./lib/prices.js";
 import { lacksPhase, marketName } from "./lib/phases.js";
@@ -30,7 +31,7 @@ const PRICE_KEY = "float:";
 const SCHEMA = 5;
 /** Gesetzt, wenn die alten Daten im Browser noch gelöscht werden müssen, siehe `wipe`. */
 const CLEAR_KEY = "clearBrowser";
-const OLD_FOR_LOGIN = "Die Erweiterung in deinem Browser ist zu alt, um CSFloat ohne Key zu lesen. Was zu tun ist, steht oben unter „Alte Erweiterung“.";
+const OLD_FOR_LOGIN = t`Die Erweiterung in deinem Browser ist zu alt, um CSFloat ohne Key zu lesen. Was zu tun ist, steht oben unter „Alte Erweiterung“.`;
 /** Meldung bis Version 1.4.0. Seitdem geht es auch ohne Key. */
 const KEY_MISSING = "Kein API-Key eingetragen.";
 /** CSFloat begrenzt die Abrufe pro Tag, nicht pro Sekunde. Pausen dazwischen würden nichts sparen. */
@@ -76,9 +77,9 @@ let toEur = null;
 
 /** Hinweise zu dem, was mit der Erweiterung zu tun ist, siehe extension-version.js. */
 const TASKS = {
-  reload: ["Neue Version der Erweiterung", "Dein Browser benutzt noch die alte. Klicke auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil."],
-  load: ["Alte Erweiterung", "Dein Browser benutzt eine alte Kopie aus einem anderen Ordner. Klicke auf der Erweiterungsseite auf „Entpackte Erweiterung laden“ und wähle den Ordner von diesem Programm. Entferne die alte vorher nicht, sonst sind ihre gespeicherten Daten weg."],
-  app: ["Altes Programm", "Die Erweiterung in deinem Browser ist neuer als dieses Programm. Installiere die neue Version von SkinLedger, an der Erweiterung musst du nichts ändern."],
+  reload: [t`Neue Version der Erweiterung`, t`Dein Browser benutzt noch die alte. Klicke auf der Erweiterungsseite bei SkinLedger auf den runden Pfeil.`],
+  load: [t`Alte Erweiterung`, t`Dein Browser benutzt eine alte Kopie aus einem anderen Ordner. Klicke auf der Erweiterungsseite auf „Entpackte Erweiterung laden“ und wähle den Ordner von diesem Programm. Entferne die alte vorher nicht, sonst sind ihre gespeicherten Daten weg.`],
+  app: [t`Altes Programm`, t`Die Erweiterung in deinem Browser ist neuer als dieses Programm. Installiere die neue Version von SkinLedger, an der Erweiterung musst du nichts ändern.`],
 };
 
 function renderStatus() {
@@ -90,29 +91,29 @@ function renderStatus() {
   const problem = (name, text) => el("li", { className: "bad" }, el("strong", { textContent: `${name}: ` }), text);
   const problems = SOURCES.filter((s) => state.ledger[s.id]?.error).map((s) => {
     const { error, entries } = state.ledger[s.id];
-    return problem(s.name, error + (entries.length ? " Angezeigt wird, was bisher geladen ist." : ""));
+    return problem(s.name, error + (entries.length ? t` Angezeigt wird, was bisher geladen ist.` : ""));
   });
-  if (state.inventory?.error) problems.push(problem("Inventar", state.inventory.error));
-  if (state.history?.error) problems.push(problem("Inventarverlauf", state.history.error));
-  if (state.ratesError) problems.push(problem("Wechselkurse", state.ratesError));
-  if (state.priceError) problems.push(problem("Preisverläufe", state.priceError));
+  if (state.inventory?.error) problems.push(problem(t`Inventar`, state.inventory.error));
+  if (state.history?.error) problems.push(problem(t`Inventarverlauf`, state.history.error));
+  if (state.ratesError) problems.push(problem(t`Wechselkurse`, state.ratesError));
+  if (state.priceError) problems.push(problem(t`Preisverläufe`, state.priceError));
   if (state.offline) {
-    const help = button("Erweiterung einrichten", () => {
+    const help = button(t`Erweiterung einrichten`, () => {
       state.guide = true;
       render();
     });
-    const item = problem("Browser", `${NO_BROWSER} Öffnet ein Klick auf das SkinLedger-Symbol noch eine Webseite, ist die alte Erweiterung geladen. Lade dann die neue aus dem Ordner, den dir „Erweiterung einrichten“ zeigt.`);
+    const item = problem(t`Browser`, `${NO_BROWSER} ${t`Öffnet ein Klick auf das SkinLedger-Symbol noch eine Webseite, ist die alte Erweiterung geladen. Lade dann die neue aus dem Ordner, den dir „Erweiterung einrichten“ zeigt.`}`);
     item.append(help);
     problems.unshift(item);
   }
   if (browserStatus().blocked) {
-    problems.unshift(problem("Browser", "Ein anderes Programm belegt die Verbindung zur Erweiterung. Starte den Rechner neu und öffne SkinLedger dann noch einmal."));
+    problems.unshift(problem(t`Browser`, t`Ein anderes Programm belegt die Verbindung zur Erweiterung. Starte den Rechner neu und öffne SkinLedger dann noch einmal.`));
   }
-  const extensionPage = () => button("Erweiterungsseite öffnen", () => openExtensionPage().catch(console.error));
+  const extensionPage = () => button(t`Erweiterungsseite öffnen`, () => openExtensionPage().catch(console.error));
   const { connected, tooOld } = browserStatus();
   // Neue Berechtigungen gelten erst nach dem Neuladen, vorher führt dieser Hinweis in die Irre.
   if (connected && state.blocked.length && !state.outdated) {
-    const item = problem("Kein Zugriff", `Der Browser erlaubt SkinLedger den Zugriff auf ${state.blocked.join(", ")} nicht. Stelle auf der Erweiterungsseite unter „Details“ den Websitezugriff auf „Auf allen Websites“.`);
+    const item = problem(t`Kein Zugriff`, t`Der Browser erlaubt SkinLedger den Zugriff auf ${state.blocked.join(", ")} nicht. Stelle auf der Erweiterungsseite unter „Details“ den Websitezugriff auf „Auf allen Websites“.`);
     item.append(extensionPage());
     problems.unshift(item);
   }
@@ -122,7 +123,7 @@ function renderStatus() {
     if (!state.outdated && !tooOld) item.className = "";
     const buttons = el("div", { className: "row" });
     if (state.task !== "app") buttons.append(extensionPage());
-    if (state.task === "load") buttons.append(button("Pfad kopieren", copyFolder), button("Ordner zeigen", showFolder));
+    if (state.task === "load") buttons.append(button(t`Pfad kopieren`, copyFolder), button(t`Ordner zeigen`, showFolder));
     item.append(buttons);
     problems.unshift(item);
   }
@@ -265,7 +266,7 @@ async function loadPrices({ onlyMissing = false } = {}) {
   $("price-bar").max = queue.length;
   let done = 0;
   const showProgress = () => {
-    $("price-text").textContent = `Preisverläufe werden geladen: ${num(done)} von ${num(queue.length)}. Lass SkinLedger und den Browser so lange offen.`;
+    $("price-text").textContent = t`Preisverläufe werden geladen: ${num(done)} von ${num(queue.length)}. Lass SkinLedger und den Browser so lange offen.`;
     $("price-bar").value = done;
   };
   showProgress();
@@ -287,7 +288,7 @@ async function loadPrices({ onlyMissing = false } = {}) {
   } catch (error) {
     const known = error instanceof SourceError;
     if (!known) console.error(error);
-    state.priceError = `${known ? error.message : `Fehler in SkinLedger: ${error.message}`} Was fehlt, wird beim nächsten Aktualisieren geladen.`;
+    state.priceError = `${known ? error.message : t`Fehler in SkinLedger: ${error.message}`} ${t`Was fehlt, wird beim nächsten Aktualisieren geladen.`}`;
   } finally {
     pricing = false;
     $("price-progress").hidden = true;
@@ -301,8 +302,8 @@ async function sync() {
   syncing = true;
   $("sync").disabled = true;
   if (!browserStatus().connected) {
-    $("sync").textContent = "Sucht Browser …";
-    $("source-status").replaceChildren(el("li", { className: "busy", textContent: "Wartet auf die Browser-Erweiterung. Das dauert bis zu 40 Sekunden, der Browser muss offen sein." }));
+    $("sync").textContent = t`Sucht Browser …`;
+    $("source-status").replaceChildren(el("li", { className: "busy", textContent: t`Wartet auf die Browser-Erweiterung. Das dauert bis zu 40 Sekunden, der Browser muss offen sein.` }));
     $("source-status").hidden = false;
   }
   state.offline = !(await browserReady());
@@ -310,18 +311,18 @@ async function sync() {
   if (state.offline || browserStatus().tooOld) {
     syncing = false;
     $("sync").disabled = false;
-    $("sync").textContent = "Aktualisieren";
+    $("sync").textContent = t`Aktualisieren`;
     renderStatus();
     backupIfDue();
     return;
   }
-  $("sync").textContent = "Lädt …";
+  $("sync").textContent = t`Lädt …`;
   document.body.classList.add("stale");
-  const names = Object.fromEntries([...SOURCES.map((s) => [s.id, s.name]), ["history", "Inventarverlauf"], ["inventory", "Inventar"]]);
-  const lines = Object.fromEntries(Object.entries(names).map(([id, name]) => [id, el("li", { className: "busy", textContent: `${name}: lädt …` })]));
+  const names = Object.fromEntries([...SOURCES.map((s) => [s.id, s.name]), ["history", t`Inventarverlauf`], ["inventory", t`Inventar`]]);
+  const lines = Object.fromEntries(Object.entries(names).map(([id, name]) => [id, el("li", { className: "busy", textContent: t`${name}: lädt …` })]));
   const done = (id, ok, skipped) => {
     lines[id].className = skipped ? "busy" : ok ? "ok" : "bad";
-    lines[id].textContent = `${names[id]}: ${skipped ? "übersprungen, nicht angemeldet" : ok ? "fertig" : "nicht vollständig"}`;
+    lines[id].textContent = `${names[id]}: ${skipped ? t`übersprungen, nicht angemeldet` : ok ? "fertig" : t`nicht vollständig`}`;
   };
   $("source-status").replaceChildren(...Object.values(lines));
   $("source-status").hidden = false;
@@ -333,7 +334,7 @@ async function sync() {
     Object.assign(state, await installState().catch(() => ({})));
     await Promise.all(SOURCES.map(async ({ id }) => {
       const onProgress = (n, total) => {
-        lines[id].textContent = `${names[id]}: ${num(n)}${total === null ? "" : ` von ${num(total)}`} Einträge geladen …`;
+        lines[id].textContent = `${names[id]}: ${total === null ? t`${num(n)} Einträge geladen …` : t`${num(n)} von ${num(total)} Einträgen geladen …`}`;
       };
       const unable = id === "csfloat" && !key && !state.floatLogin;
       state.ledger[id] = unable ? withoutLogin(state.ledger[id], OLD_FOR_LOGIN) : await syncSource(id, state.ledger[id], { key, onProgress });
@@ -342,8 +343,8 @@ async function sync() {
     }));
     const started = Date.now();
     state.history = await syncHistory(state.history, {
-      onProgress: (n) => (lines.history.textContent = `Inventarverlauf: ${num(n)} Einträge geladen …`),
-      onWait: () => (lines.history.textContent = "Inventarverlauf: Steam bremst kurz, gleich geht es weiter …"),
+      onProgress: (n) => (lines.history.textContent = `${t`Inventarverlauf`}: ${t`${num(n)} Einträge geladen …`}`),
+      onWait: () => (lines.history.textContent = t`Inventarverlauf: Steam bremst kurz, gleich geht es weiter …`),
       save: (part) => store.set({ history: { ...state.history, ...part } }),
     });
     await store.set({ history: state.history });
@@ -369,7 +370,7 @@ async function sync() {
     await store.remove("syncing");
     syncing = false;
     $("sync").disabled = false;
-    $("sync").textContent = "Aktualisieren";
+    $("sync").textContent = t`Aktualisieren`;
     document.body.classList.remove("stale");
     rebuild();
     refreshDetail();
@@ -456,6 +457,9 @@ $("settings").addEventListener("close", async () => {
   if ($("settings").returnValue !== "save") return;
   await native.writeKey($("key").value.trim());
 });
+$("language").replaceChildren(...Object.entries(LANGUAGES).map(([value, [textContent]]) => el("option", { value, textContent, lang: value, selected: value === language })));
+$("language").addEventListener("change", () => ($("language-save").hidden = $("language").value === language));
+$("language-save").addEventListener("click", () => native.setLanguage($("language").value));
 $("auto-sync").addEventListener("change", async () => {
   state.autoSync = Number($("auto-sync").value);
   await store.set({ autoSync: state.autoSync });
@@ -472,10 +476,10 @@ $("wipe").addEventListener("click", async () => {
   // Zweiter Klick bestätigt, damit nichts aus Versehen verschwindet.
   if (!$("wipe").dataset.armed) {
     $("wipe").dataset.armed = "1";
-    $("wipe").textContent = "Wirklich löschen?";
+    $("wipe").textContent = t`Wirklich löschen?`;
     setTimeout(() => {
       delete $("wipe").dataset.armed;
-      $("wipe").textContent = "Gespeicherte Daten und Key löschen";
+      $("wipe").textContent = t`Gespeicherte Daten und Key löschen`;
     }, 4000);
     return;
   }
@@ -530,7 +534,7 @@ async function checkOldBridge() {
 function watchBrowser() {
   onBrowserStatus(({ connected, tooOld }) => {
     $("browser").className = connected ? "on" : "";
-    $("browser-text").textContent = connected ? "Browser verbunden" : "Browser nicht verbunden";
+    $("browser-text").textContent = connected ? t`Browser verbunden` : t`Browser nicht verbunden`;
     if (connected) state.offline = state.guide = false;
     else state.task = null;
     // Die Zahlen ändern sich dadurch nicht. Gezeichnet wird nur, wenn der Bereich eben noch verdeckt war.

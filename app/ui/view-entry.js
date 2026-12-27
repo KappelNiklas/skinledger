@@ -1,4 +1,5 @@
 /** Formular für Käufe und Verkäufe, die SkinLedger nicht selbst laden kann, siehe manual.js. */
+import { locale, t } from "./lib/i18n.js";
 import { MANUAL, SOURCES, manualTime } from "./lib/ledger.js";
 import { lacksPhase, marketName } from "./lib/phases.js";
 import { rateOn } from "./lib/rates.js";
@@ -27,7 +28,7 @@ let warned = false;
 let timer = 0;
 
 /** Woher ein Geschäft stammt, bei eigenen Einträgen der eingetragene Ort. */
-export const placeOf = (e) => (e.source === MANUAL.id ? e.place || "Eigener Eintrag" : NAMES[e.source]);
+export const placeOf = (e) => (e.source === MANUAL.id ? e.place || t`Eigener Eintrag` : NAMES[e.source]);
 
 const kindInput = (kind) => document.querySelector(`input[name=entry-kind][value=${kind}]`);
 const read = () => ({
@@ -47,7 +48,7 @@ function showProblems(problems) {
 function showWarnings(warnings) {
   warned = warnings.length > 0;
   $("entry-warnings").replaceChildren(...warnings.map((textContent) => el("li", { textContent })));
-  $("entry-save").textContent = warned ? "Trotzdem speichern" : "Speichern";
+  $("entry-save").textContent = warned ? t`Trotzdem speichern` : t`Speichern`;
 }
 
 /** Was aus den Angaben folgt: Stückpreis, Euro zum Kurs des Tages und was danach zu tun ist. */
@@ -56,15 +57,15 @@ function showSum() {
   const parts = [];
   if (!problems.amount && !problems.count) {
     const rate = entry.currency === "USD" && !problems.day ? rateOn(new Date(manualTime(entry)), state.rates) : null;
-    if (rate) parts.push(`Das sind ${eur(entry.cents / rate)} zum EZB-Kurs.`);
-    if (entry.count > 1) parts.push(`Pro Stück ${rate ? eur(entry.cents / rate / entry.count) : money(entry.cents / entry.count, entry.currency)}.`);
+    if (rate) parts.push(t`Das sind ${eur(entry.cents / rate)} zum EZB-Kurs.`);
+    if (entry.count > 1) parts.push(t`Pro Stück ${rate ? eur(entry.cents / rate / entry.count) : money(entry.cents / entry.count, entry.currency)}.`);
   }
   if (!problems.day && Date.now() - manualTime(entry) < DELIVERY_DAYS * 864e5) {
-    parts.push(entry.kind === "sale" ? "Klicke danach auf „Aktualisieren“, damit dein Inventar dazu passt."
-      : "Klicke auf „Aktualisieren“, sobald der Artikel in deinem Inventar liegt. Bis dahin steht er unter „Nicht mehr da“.");
+    parts.push(entry.kind === "sale" ? t`Klicke danach auf „Aktualisieren“, damit dein Inventar dazu passt.`
+      : t`Klicke auf „Aktualisieren“, sobald der Artikel in deinem Inventar liegt. Bis dahin steht er unter „Nicht mehr da“.`);
   }
   $("entry-sum").textContent = parts.join(" ");
-  $("entry-hint").textContent = entry.kind === "sale" ? "Trage ein, was du nach Gebühren bekommen hast." : "Trage ein, was du mit allen Gebühren bezahlt hast.";
+  $("entry-hint").textContent = entry.kind === "sale" ? t`Trage ein, was du nach Gebühren bekommen hast.` : t`Trage ein, was du mit allen Gebühren bezahlt hast.`;
 }
 
 /** Der Steam-Markt nennt die Phase eines Dopplers nicht, die Person beim Eintragen vielleicht schon. */
@@ -73,12 +74,14 @@ const isSameItem = (a, b) => a === b || (marketName(a) === marketName(b) && (lac
 function warningsFor(entry) {
   const warnings = [];
   if (!findName(entry.name)) {
-    warnings.push(hasNames() ? "Diesen Artikel findet SkinLedger nicht. Wähle ihn am besten aus den Vorschlägen. Stimmt der Name nicht genau, fehlen Bild und heutiger Preis."
-      : "SkinLedger kann den Namen gerade nicht prüfen, weil die Preisliste fehlt. Stimmt er nicht genau, fehlen Bild und heutiger Preis.");
+    warnings.push(hasNames() ? t`Diesen Artikel findet SkinLedger nicht. Wähle ihn am besten aus den Vorschlägen. Stimmt der Name nicht genau, fehlen Bild und heutiger Preis.`
+      : t`SkinLedger kann den Namen gerade nicht prüfen, weil die Preisliste fehlt. Stimmt er nicht genau, fehlen Bild und heutiger Preis.`);
   }
-  if (lacksPhase(entry.name)) warnings.push("Welche Phase ist es? Wähle den Namen mit Phase, zum Beispiel „Doppler Phase 2“ oder „Doppler Ruby“, sonst gilt der Preis für alle Phasen zusammen.");
+  if (lacksPhase(entry.name)) warnings.push(t`Welche Phase ist es? Wähle den Namen mit Phase, zum Beispiel „Doppler Phase 2“ oder „Doppler Ruby“, sonst gilt der Preis für alle Phasen zusammen.`);
   const same = sameDeal(entry, manualTime(entry), state.entries, isSameItem);
-  if (same) warnings.push(`Am ${formatDay(same.date)} steht schon ${same.kind === "sale" ? "ein Verkauf" : "ein Kauf"} davon für ${money(same.cents, same.currency)} (${placeOf(same)}). Ist es derselbe, brauchst du ihn nicht noch einmal.`);
+  if (same) warnings.push(same.kind === "sale"
+    ? t`Am ${formatDay(same.date)} steht schon ein Verkauf davon für ${money(same.cents, same.currency)} (${placeOf(same)}). Ist es derselbe, brauchst du ihn nicht noch einmal.`
+    : t`Am ${formatDay(same.date)} steht schon ein Kauf davon für ${money(same.cents, same.currency)} (${placeOf(same)}). Ist es derselbe, brauchst du ihn nicht noch einmal.`);
   return warnings;
 }
 
@@ -98,7 +101,7 @@ function changed() {
 function resetDelete() {
   clearTimeout(timer);
   delete $("entry-delete").dataset.armed;
-  $("entry-delete").textContent = "Löschen";
+  $("entry-delete").textContent = t`Löschen`;
 }
 
 /** Erst wenn alles gespeichert ist, geht das Fenster zu. */
@@ -109,7 +112,7 @@ async function store(list) {
     $("entry").close();
   } catch (error) {
     console.error(error);
-    $("entry-status").textContent = "Das ließ sich nicht speichern. Versuche es noch einmal.";
+    $("entry-status").textContent = t`Das ließ sich nicht speichern. Versuche es noch einmal.`;
     $("entry-status").hidden = false;
   } finally {
     $("entry-save").disabled = $("entry-delete").disabled = false;
@@ -137,10 +140,10 @@ function open(entry) {
   readNames();
   loadNames().then((added) => added && readNames());
   kindInput(entry.kind).checked = true;
-  $("entry-title").textContent = current ? "Eintrag ändern" : "Kauf oder Verkauf eintragen";
+  $("entry-title").textContent = current ? t`Eintrag ändern` : entry.kind === "sale" ? t`Verkauf eintragen` : t`Kauf oder Verkauf eintragen`;
   $("entry-name").value = entry.name;
   $("entry-count").value = entry.count;
-  $("entry-amount").value = entry.cents ? (entry.cents / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 }) : "";
+  $("entry-amount").value = entry.cents ? (entry.cents / 100).toLocaleString(locale, { minimumFractionDigits: 2 }) : "";
   $("entry-currency").value = entry.currency;
   Object.assign($("entry-day"), { min: FIRST_DAY, max: isoToday(), value: entry.day });
   $("entry-place").value = entry.place;
@@ -158,6 +161,12 @@ export function newEntry(name = "") {
   open({ kind: "purchase", name, count: 1, currency: "EUR", day: isoToday(), place: "" });
 }
 
+/** Formular für einen Verkauf, dem nur noch Betrag und Ort fehlen. `time` ist null, wenn der Tag nicht bekannt ist. */
+export function newSale(name, time) {
+  current = null;
+  open({ kind: "sale", name, count: 1, currency: "EUR", day: time === null ? "" : isoToday(new Date(time)), place: "" });
+}
+
 export function editEntry(id) {
   current = state.manual.find((e) => e.id === id) ?? null;
   if (current) open(current);
@@ -165,7 +174,7 @@ export function editEntry(id) {
 
 /** Knopf mit dem Namen eines eigenen Eintrags, der ihn zum Ändern öffnet. */
 export function entryLink(e, text) {
-  const button = el("button", { type: "button", className: "link", title: "Eintrag ändern" }, text, el("small", { textContent: "Ändern" }));
+  const button = el("button", { type: "button", className: "link", title: t`Eintrag ändern` }, text, el("small", { textContent: t`Ändern` }));
   button.addEventListener("click", () => editEntry(e.id));
   return button;
 }
@@ -197,7 +206,7 @@ export function initEntry(shared, onSave) {
   $("entry-delete").addEventListener("click", () => {
     if ($("entry-delete").dataset.armed) return store(state.manual.filter((e) => e.id !== current.id));
     $("entry-delete").dataset.armed = "1";
-    $("entry-delete").textContent = "Wirklich löschen?";
+    $("entry-delete").textContent = t`Wirklich löschen?`;
     timer = setTimeout(resetDelete, CONFIRM_MS);
   });
   for (const id of ["entry-close", "entry-cancel"]) $(id).addEventListener("click", () => $("entry").close());

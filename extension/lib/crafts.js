@@ -1,3 +1,4 @@
+import { locale } from "./i18n.js";
 import { originOf } from "./fate.js";
 import { shopItem } from "./item-look.js";
 import { marketName } from "./phases.js";
@@ -127,5 +128,5 @@ export function sumCrafts(crafts) {
 export function byBox(crafts) {
   const boxes = Map.groupBy(crafts, (craft) => craft.box);
   return [...boxes].map(([box, list]) => ({ box, ...sumCrafts(list) }))
-    .sort((a, b) => b.count + b.open - a.count - a.open || (a.box ?? "").localeCompare(b.box ?? "", "de"));
+    .sort((a, b) => b.count + b.open - a.count - a.open || (a.box ?? "").localeCompare(b.box ?? "", locale));
 }

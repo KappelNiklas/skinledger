@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+const LANGUAGE = "--skinledger-language=";
+
 contextBridge.exposeInMainWorld("native", {
+  // Sprache der Oberfläche, siehe language.js. Eine andere startet das Programm neu.
+  language: process.argv.find((arg) => arg.startsWith(LANGUAGE))?.slice(LANGUAGE.length),
+  setLanguage: (language) => ipcRenderer.send("language", language),
   status: () => ipcRenderer.invoke("status"),
   onStatus: (listener) => ipcRenderer.on("status", (event, status) => listener(status)),
   send: (message) => ipcRenderer.send("send", message),

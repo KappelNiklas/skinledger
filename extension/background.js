@@ -30,6 +30,8 @@ const TASKS = {
   connect,
   install: async () => ({ outdated: await needsReload(), blocked: await blockedSites(), version: chrome.runtime.getManifest().version, folder: await folderVersion() }),
   openExtensionPage: async () => void (await openExtensionPage()),
+  // Erst antworten, danach gibt es diesen Dienst nicht mehr.
+  reload: async () => void setTimeout(() => chrome.runtime.reload(), 100),
   saved: () => chrome.storage.local.get(null),
   clear: async () => void (await chrome.storage.local.clear()),
 };

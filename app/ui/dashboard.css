@@ -31,8 +31,20 @@ section { border-radius: 16px; padding: 24px 26px; gap: 16px; align-content: sta
 section > * { width: 100%; min-width: 0; }
 section > button { width: auto; }
 h4 { margin: 0; font-family: var(--display); font-size: 20px; line-height: 1.3; }
-h4 small { font-family: "Barlow", system-ui, sans-serif; }
-select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 38px 9px 14px; cursor: pointer; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-position: right 20px center, right 15px center; background-size: 5px 5px; background-repeat: no-repeat; }
+h4 small { font-family: var(--text-font); }
+select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; cursor: pointer; transition: background .15s, border-color .15s; }
+/* Auch die aufgeklappte Liste zeichnet SkinLedger selbst, sonst käme sie eckig von Windows. */
+select, select::picker(select) { appearance: base-select; }
+select { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; }
+select::picker-icon { content: ""; flex: none; width: 9px; height: 9px; margin: -5px 2px 0; border: solid var(--muted); border-width: 0 2px 2px 0; border-radius: 2px; rotate: 45deg; transition: rotate .15s, margin .15s; }
+select:open::picker-icon { rotate: 225deg; margin-top: 5px; }
+select:open { border-color: var(--accent); }
+select::picker(select) { margin: 6px 0; padding: 6px; min-width: anchor-size(width); max-width: min(420px, calc(100vw - 24px)); max-height: min(360px, 60vh); overflow-y: auto; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 30px rgb(0 0 0 / .28); scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+option { display: flex; gap: 10px; min-height: 0; padding: 9px 12px; border-radius: 11px; cursor: pointer; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
+option + option { margin-top: 2px; }
+option:hover, option:focus-visible { background: var(--hover); outline: none; }
+option:checked { background: var(--tint); color: var(--accent); }
+option::checkmark { content: ""; order: 1; flex: none; align-self: center; width: 6px; height: 11px; margin: -3px 3px 0 auto; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; }
 input, button { border-radius: 10px; }
 input[type=search] { background: var(--card); padding: 9px 14px; }
 section select, section input[type=search] { background-color: var(--raised); }
@@ -126,7 +138,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .tiles:empty { display: none; }
 .tiles dt { font-size: 15px; }
 .tiles dd { font-family: var(--display); font-size: 25px; font-weight: 700; line-height: 1.3; font-variant-numeric: normal; }
-.tiles small { font-family: "Barlow", system-ui, sans-serif; line-height: 1.45; margin-top: 2px; }
+.tiles small { font-family: var(--text-font); line-height: 1.45; margin-top: 2px; }
 .tiles.boxed { display: flex; flex-wrap: wrap; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .tiles.boxed > div { flex: 1 1 230px; padding: 18px 26px; min-width: 0; background: var(--card); }
 .delta { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -283,6 +295,7 @@ button.mover:hover:not(:disabled) { background: none; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 18px; }
 .cards:empty { display: none; }
 .cards li { display: grid; min-width: 0; }
+.cards li.with-action { grid-template-rows: 1fr auto; gap: 8px; }
 .card { position: relative; width: 100%; padding: 0; display: grid; grid-template-rows: auto 1fr; grid-auto-rows: auto; gap: 0; text-align: left; font-weight: 400; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; transition: border-color .15s, translate .15s; }
 button.card:hover:not(:disabled) { background: var(--card); border-color: var(--accent); translate: 0 -3px; }
 .card .item-image { height: 172px; padding: 14px 10px 4px; }
@@ -381,6 +394,9 @@ button.danger:hover:not(:disabled) { border-color: var(--bad); }
 .skin-head > :last-child { padding-right: 44px; min-width: 0; }
 #skin-status { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
 #skin-close, #settings-close, #entry-close, #import-close { position: absolute; top: 18px; right: 18px; padding: 6px 13px; z-index: 1; background: var(--card); }
+#skin-gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+#skin-gone[hidden] { display: none; }
+#skin-gone p { margin: 0; }
 #skin-facts > div { min-width: min-content; flex-basis: 130px; background: var(--raised); padding: 14px 20px; }
 #skin-delta { color: var(--muted); }
 #skin .segmented { background: var(--raised); }
@@ -405,7 +421,7 @@ button.danger:hover:not(:disabled) { border-color: var(--bad); }
 /* Verkaufshilfe */
 #skin-sale { display: grid; gap: 12px; padding: 20px 22px; border: 0; border-radius: 14px; background: var(--raised); }
 #skin-sale[hidden] { display: none; }
-#skin-sale h3 small { font-family: "Barlow", system-ui, sans-serif; }
+#skin-sale h3 small { font-family: var(--text-font); }
 #skin-sale small { display: inline-block; margin-left: 8px; }
 #sale-places { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 28px; }
 #sale-places li { display: grid; gap: 4px; align-content: start; min-width: 0; }

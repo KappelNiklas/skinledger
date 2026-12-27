@@ -1,3 +1,4 @@
+import { t } from "./lib/i18n.js";
 import { $ } from "./lib/ui.js";
 
 /** Kopiert `text` und sagt das kurz auf dem Knopf. */
@@ -5,7 +6,7 @@ async function copy(button, text) {
   await navigator.clipboard.writeText(text);
   if (button.dataset.label) return;
   button.dataset.label = button.textContent;
-  button.textContent = "Kopiert";
+  button.textContent = t`Kopiert`;
   setTimeout(() => {
     button.textContent = button.dataset.label;
     delete button.dataset.label;

@@ -1,9 +1,13 @@
 /** Zeichnet den Jahresrückblick als Bild. Artikelbilder fehlen: Fremde Bilder darf eine Leinwand nicht speichern. */
+import { language, plural, t } from "./lib/i18n.js";
 import { eur, num, signed } from "./lib/ui.js";
 
 const [WIDTH, HEIGHT, EDGE] = [1080, 1350, 72];
-const DISPLAY = '"Barlow Semi Condensed"';
-const TEXT = '"Barlow"';
+// Barlow kennt keine kyrillischen Buchstaben, siehe base.css.
+const DISPLAY = language === "ru" ? '"Segoe UI"' : '"Barlow Semi Condensed"';
+const TEXT = language === "ru" ? '"Segoe UI"' : '"Barlow"';
+/** Polnische Buchstaben liegen in einer eigenen Schriftdatei. Geladen wird nur, was hier vorkommt. */
+const SAMPLE = "aąłż";
 const COLORS = { back: "#0f0c14", card: "#19151f", line: "#2e2737", text: "#f5f1f9", muted: "#a89db5", up: "#5fdc93", down: "#ff8f88" };
 
 /** Die gewählte Farbe, so wie sie im dunklen Design aussieht. */
@@ -25,7 +29,7 @@ function fit(ctx, text, width) {
 
 export async function drawReview({ year, own, spent, earned, purchases, sales, month, best, worst, opened, tradeups, stock }) {
   // Ohne geladene Schrift nähme die Leinwand still eine andere.
-  await Promise.all([`700 40px ${DISPLAY}`, `400 30px ${TEXT}`, `600 30px ${TEXT}`].map((font) => document.fonts.load(font)));
+  await Promise.all([`700 40px ${DISPLAY}`, `400 30px ${TEXT}`, `600 30px ${TEXT}`].map((font) => document.fonts.load(font, SAMPLE)));
   const canvas = Object.assign(document.createElement("canvas"), { width: WIDTH, height: HEIGHT });
   const ctx = canvas.getContext("2d");
   const accent = accentColor();
@@ -45,19 +49,19 @@ export async function drawReview({ year, own, spent, earned, purchases, sales, m
   ctx.globalAlpha = 1;
 
   write("SkinLedger", EDGE, 104, `700 34px ${DISPLAY}`, accent);
-  write(`Mein CS-Jahr ${year}`, EDGE, 186, `700 72px ${DISPLAY}`, COLORS.text);
-  write("Eigenes Geld", EDGE, 282, `400 32px ${TEXT}`, COLORS.muted);
+  write(t`Mein CS-Jahr ${year}`, EDGE, 186, `700 72px ${DISPLAY}`, COLORS.text);
+  write(t`Eigenes Geld`, EDGE, 282, `400 32px ${TEXT}`, COLORS.muted);
   write(eur(own), EDGE, 394, `700 116px ${DISPLAY}`, COLORS.text);
-  write(`${num(purchases)} Käufe für ${eur(spent)}, ${num(sales)} Verkäufe für ${eur(earned)}`, EDGE, 452, `400 30px ${TEXT}`, COLORS.muted);
+  write(t`${num(purchases)} Käufe für ${eur(spent)}` + t`, ${num(sales)} Verkäufe für ${eur(earned)}`, EDGE, 452, `400 30px ${TEXT}`, COLORS.muted);
 
   const tone = (diff) => (diff > 0 ? COLORS.up : diff < 0 ? COLORS.down : COLORS.muted);
   const rows = [
-    month && ["Teuerster Monat", month.title, eur(month.spent), COLORS.text],
-    stock && ["Inventar", `von ${eur(stock.start)} auf ${eur(stock.end)}`, signed(stock.end - stock.start), tone(stock.end - stock.start)],
-    best && ["Bester Kauf", best.skin.name, signed(best.diff), COLORS.up],
-    worst && ["Schlechtester Kauf", worst.skin.name, signed(worst.diff), COLORS.down],
-    opened.count && [opened.count + opened.open === 1 ? "1 Kiste geöffnet" : `${num(opened.count + opened.open)} Kisten geöffnet`, `Bester Inhalt: ${opened.best.results[0].name}`, signed(opened.diff), tone(opened.diff)],
-    tradeups.count && [tradeups.count + tradeups.open === 1 ? "1 Trade-Up" : `${num(tradeups.count + tradeups.open)} Trade-Ups`, `Bestes Ergebnis: ${tradeups.top.results[0].name}`, signed(tradeups.diff), tone(tradeups.diff)],
+    month && [t`Teuerster Monat`, month.title, eur(month.spent), COLORS.text],
+    stock && [t`Inventar`, t`von ${eur(stock.start)} auf ${eur(stock.end)}`, signed(stock.end - stock.start), tone(stock.end - stock.start)],
+    best && [t`Bester Kauf`, best.skin.name, signed(best.diff), COLORS.up],
+    worst && [t`Schlechtester Kauf`, worst.skin.name, signed(worst.diff), COLORS.down],
+    opened.count && [plural(opened.count + opened.open, "Kiste geöffnet", "Kisten geöffnet"), t`Bester Inhalt: ${opened.best.results[0].name}`, signed(opened.diff), tone(opened.diff)],
+    tradeups.count && [plural(tradeups.count + tradeups.open, "Trade-Up", "Trade-Ups"), t`Bestes Ergebnis: ${tradeups.top.results[0].name}`, signed(tradeups.diff), tone(tradeups.diff)],
   ].filter(Boolean);
   const [top, height, gap] = [510, 116, 14];
   rows.forEach(([label, text, value, color], i) => {
@@ -74,5 +78,5 @@ export async function drawReview({ year, own, spent, earned, purchases, sales, m
     write(label, EDGE + 30, y + 48, `400 26px ${TEXT}`, COLORS.muted, { width: room });
     write(text, EDGE + 30, y + 88, `600 31px ${TEXT}`, COLORS.text, { width: room });
   });
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Das Bild ließ sich nicht erstellen."))), "image/png"));
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t`Das Bild ließ sich nicht erstellen.`))), "image/png"));
 }

@@ -3,6 +3,7 @@
  * Uhr und den Start mit Windows. Gerechnet wird im Fenster, siehe ui/view-alerts.js.
  * Deshalb wird es beim Schließen nur versteckt und rechnet unsichtbar weiter.
  */
+import { locale, t } from "../extension/lib/i18n.js";
 import path from "node:path";
 import { Menu, Notification, Tray, app, ipcMain, nativeImage, net, powerMonitor } from "electron";
 import { loadPhaseList, loadPriceList } from "../extension/lib/csfloat.js";
@@ -65,10 +66,10 @@ export function startBackground({ show, send }) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 32, height: 32, quality: "best" }));
     tray.setToolTip("SkinLedger");
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Öffnen", click: show },
-      { label: "Preise jetzt prüfen", click: () => send("check", true) },
+      { label: t`Öffnen`, click: show },
+      { label: t`Preise jetzt prüfen`, click: () => send("check", true) },
       { type: "separator" },
-      { label: "Beenden", click: () => app.quit() },
+      { label: t`Beenden`, click: () => app.quit() },
     ]));
     tray.on("click", show);
   }
@@ -85,7 +86,7 @@ export function startBackground({ show, send }) {
     setAutostart();
     if (on) {
       showTray();
-      tray.setToolTip(checkedAt ? `SkinLedger\nPreise geprüft: ${new Date(checkedAt).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}` : "SkinLedger");
+      tray.setToolTip(checkedAt ? `SkinLedger\n${t`Preise geprüft: ${new Date(checkedAt).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" })}`}` : "SkinLedger");
       return;
     }
     tray?.destroy();

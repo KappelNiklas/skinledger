@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { readPiece } from "./item-details.js";
 import { lacksPhase, withPhase } from "./phases.js";
 import { SourceError, request, sleep } from "./util.js";
@@ -13,12 +14,12 @@ const PROTECTED = "16";
 
 function check(res) {
   if (res.status === 429) {
-    throw new SourceError("Steam bremst gerade beim Inventar. Warte etwas und versuche es dann erneut.");
+    throw new SourceError(t`Steam bremst gerade beim Inventar. Warte etwas und versuche es dann erneut.`);
   }
   if (res.status === 401 || res.status === 403) {
-    throw new SourceError("Steam zeigt dein Inventar nicht. Melde dich bei steamcommunity.com an und versuche es dann erneut.");
+    throw new SourceError(t`Steam zeigt dein Inventar nicht. Melde dich bei steamcommunity.com an und versuche es dann erneut.`);
   }
-  if (!res.ok) throw new SourceError(`Das Steam-Inventar antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`Das Steam-Inventar antwortet mit Fehler ${res.status}.`);
 }
 
 /** SteamID des angemeldeten Kontos; null ohne Anmeldung. */
@@ -51,7 +52,7 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
     }
     check(res);
     const body = await res.json().catch(() => null);
-    if (!body?.success) throw new SourceError("Steam hat das Inventar nicht lesbar geliefert.");
+    if (!body?.success) throw new SourceError(t`Steam hat das Inventar nicht lesbar geliefert.`);
     const descriptions = new Map((body.descriptions ?? []).map((d) => [`${d.classid}_${d.instanceid}`, d]));
     const properties = new Map((body.asset_properties ?? []).map((a) => [a.assetid, a.asset_properties]));
     for (const asset of body.assets ?? []) {
@@ -74,7 +75,7 @@ async function loadContext(steamId, context, { signal, fetchFn, pauseMs = PAUSE_
     start = body.last_assetid;
     await sleep(pauseMs, signal);
   }
-  throw new SourceError("Das Steam-Inventar ließ sich nicht vollständig laden.");
+  throw new SourceError(t`Das Steam-Inventar ließ sich nicht vollständig laden.`);
 }
 
 /**
@@ -100,7 +101,7 @@ export function groupItems(items) {
 export async function loadInventory(options) {
   const steamId = (await findSteamId(options)) ?? options.fallbackId;
   if (!steamId) {
-    throw new SourceError("Nicht bei Steam angemeldet. Öffne steamcommunity.com, melde dich an und versuche es dann erneut.");
+    throw new SourceError(t`Nicht bei Steam angemeldet. Öffne steamcommunity.com, melde dich an und versuche es dann erneut.`);
   }
   const items = await loadContext(steamId, MAIN, options);
   let protectedMissing = false;

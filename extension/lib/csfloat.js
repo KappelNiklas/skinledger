@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { lacksPhase, marketName, paintOf, withPhase } from "./phases.js";
 import { HEAD, SourceError, fingerprint, knownFrom, request, sleep, toDate } from "./util.js";
 
@@ -16,20 +17,20 @@ async function get(path, { key, signal, fetchFn }) {
   const access = key ? { credentials: "omit", headers: { Authorization: key } } : { credentials: "include" };
   const res = await request(`${API}${path}`, { ...access, signal }, fetchFn);
   if (key && (res.status === 401 || res.status === 403)) {
-    throw new SourceError("CSFloat lehnt den API-Key ab. Prüfe, ob du ihn vollständig kopiert hast, oder lösche ihn. Ohne Key gilt deine Anmeldung bei CSFloat im Browser.");
+    throw new SourceError(t`CSFloat lehnt den API-Key ab. Prüfe, ob du ihn vollständig kopiert hast, oder lösche ihn. Ohne Key gilt deine Anmeldung bei CSFloat im Browser.`);
   }
   if (res.status === 401) {
-    throw new LoginError("Du bist im Browser nicht bei CSFloat angemeldet. Öffne dort csfloat.com, melde dich an und klicke dann auf „Aktualisieren“.");
+    throw new LoginError(t`Du bist im Browser nicht bei CSFloat angemeldet. Öffne dort csfloat.com, melde dich an und klicke dann auf „Aktualisieren“.`);
   }
   if (res.status === 403) {
-    throw new LoginError("CSFloat lässt die Erweiterung gerade nicht an deine Daten. Öffne im Browser csfloat.com, melde dich an und klicke dann auf „Aktualisieren“.");
+    throw new LoginError(t`CSFloat lässt die Erweiterung gerade nicht an deine Daten. Öffne im Browser csfloat.com, melde dich an und klicke dann auf „Aktualisieren“.`);
   }
   if (res.status === 429) {
-    throw new SourceError("CSFloat bremst gerade wegen zu vieler Anfragen. Versuche es später erneut.");
+    throw new SourceError(t`CSFloat bremst gerade wegen zu vieler Anfragen. Versuche es später erneut.`);
   }
-  if (!res.ok) throw new SourceError(`CSFloat antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`CSFloat antwortet mit Fehler ${res.status}.`);
   return res.json().catch(() => {
-    throw new SourceError("CSFloat hat keine lesbaren Daten geliefert.");
+    throw new SourceError(t`CSFloat hat keine lesbaren Daten geliefert.`);
   });
 }
 
@@ -38,7 +39,7 @@ function rowsOf(body, name) {
   // Leere Listen kommen je nach Endpunkt auch als null.
   if (body && body[name] === null) return [];
   const rows = body?.[name] ?? body?.data;
-  if (!Array.isArray(rows)) throw new SourceError("CSFloat antwortet in einem unerwarteten Format.");
+  if (!Array.isArray(rows)) throw new SourceError(t`CSFloat antwortet in einem unerwarteten Format.`);
   return rows;
 }
 
@@ -96,7 +97,7 @@ const RARITY = { 1: "b0c3d9", 2: "5e98d9", 3: "4b69ff", 4: "8847ff", 5: "d32ce6"
 export function normalizeTrade(raw, role) {
   const cents = Number(raw.contract?.price ?? raw.price);
   const item = raw.contract?.item;
-  const name = item?.market_hash_name ?? item?.item_name ?? "(ohne Namen)";
+  const name = item?.market_hash_name ?? item?.item_name ?? t`(ohne Namen)`;
   return {
     isCs: true,
     icon: item?.icon_url ?? null,
@@ -161,25 +162,25 @@ export async function loadSalesHistory(name, { signal, fetchFn } = {}) {
   const paint = paintOf(name);
   const res = await request(`${API}/history/${encodeURIComponent(marketName(name))}/graph${paint ? `?paint_index=${paint}` : ""}`, { credentials: "omit", signal }, fetchFn);
   if (res.status === 404) return [];
-  if (res.status === 429) throw new SourceError("CSFloat bremst gerade wegen zu vieler Anfragen. Versuche es in ein paar Stunden erneut.");
-  if (!res.ok) throw new SourceError(`Der CSFloat-Preisverlauf antwortet mit Fehler ${res.status}.`);
+  if (res.status === 429) throw new SourceError(t`CSFloat bremst gerade wegen zu vieler Anfragen. Versuche es in ein paar Stunden erneut.`);
+  if (!res.ok) throw new SourceError(t`Der CSFloat-Preisverlauf antwortet mit Fehler ${res.status}.`);
   return (await res.json().catch(() => undefined)) ?? [];
 }
 
 /** Niedrigster Angebotspreis je Artikel in US-Cent, ohne Key abrufbar: Map(name -> cent). */
 export async function loadPriceList({ signal, fetchFn } = {}) {
   const res = await request(`${API}/listings/price-list`, { credentials: "omit", signal }, fetchFn);
-  if (!res.ok) throw new SourceError(`Die CSFloat-Preisliste antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`Die CSFloat-Preisliste antwortet mit Fehler ${res.status}.`);
   const list = await res.json().catch(() => null);
-  if (!Array.isArray(list)) throw new SourceError("Die CSFloat-Preisliste hat ein unerwartetes Format.");
+  if (!Array.isArray(list)) throw new SourceError(t`Die CSFloat-Preisliste hat ein unerwartetes Format.`);
   return new Map(list.map((row) => [row.market_hash_name, row.min_price]));
 }
 
 /** Dasselbe je Doppler-Phase, ebenfalls ohne Key: Map(Name mit Phase -> cent). CSFloats eigene Erweiterung liest diese Liste. */
 export async function loadPhaseList({ signal, fetchFn } = {}) {
   const res = await request(`${API}/listings/price-list/doppler`, { credentials: "omit", signal }, fetchFn);
-  if (!res.ok) throw new SourceError(`Die CSFloat-Preisliste für Doppler antwortet mit Fehler ${res.status}.`);
+  if (!res.ok) throw new SourceError(t`Die CSFloat-Preisliste für Doppler antwortet mit Fehler ${res.status}.`);
   const list = (await res.json().catch(() => null))?.data;
-  if (!Array.isArray(list)) throw new SourceError("Die CSFloat-Preisliste für Doppler hat ein unerwartetes Format.");
+  if (!Array.isArray(list)) throw new SourceError(t`Die CSFloat-Preisliste für Doppler hat ein unerwartetes Format.`);
   return new Map(list.map((row) => [withPhase(row.market_hash_name, row.paint_index), row.min_price]).filter(([name]) => !lacksPhase(name)));
 }

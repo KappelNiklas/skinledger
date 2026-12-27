@@ -1,5 +1,6 @@
 // Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe docs/technik.md.
 import { deepFind, describeShape, fingerprint, knownFrom, parseMoney, parseSteamDate, pool, request, toDate } from "../extension/lib/util.js";
+import { TEXTS } from "../extension/lib/texts.js";
 import { splitName } from "../extension/lib/ui.js";
 import { PRICE, resultText } from "../extension/lib/result.js";
 import { searcher } from "../extension/lib/search.js";
@@ -16,7 +17,7 @@ import { reviewYear, reviewYears } from "../extension/lib/review.js";
 import { allItems, buildSkins, changeOf, gainOf, gainToday, inventorySeries, isPriceUnsure, sampleDays, totals } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
 import { SOURCES, analyze, forgetMarks, manualTime, monthlyFlow, ratesMissing, singlePieces, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries, withoutLogin } from "../extension/lib/ledger.js";
-import { fateBadge, fateText, fatesOf, itemMoves, originText } from "../extension/lib/fate.js";
+import { fateBadge, fateText, fatesOf, goneTime, itemMoves, maybeSold, originText } from "../extension/lib/fate.js";
 import { buildPast, eachStock, endOfDay, realEvents } from "../extension/lib/stock.js";
 import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib/steam-history.js";
 import { historyReport, historyShape } from "../extension/lib/history-report.js";
@@ -795,6 +796,9 @@ await test("Eigene Einträge: ein Verkauf erklärt den Abgang", () => {
   const history = () => historyOf(happened(20000, "You traded with •", [AK, 1]), happened(20050, "You traded with •", [AK, -1]), happened(20060, "Unlocked a container", [BOX, -1], [CROWN, 1]), happened(20070, "You traded with •", [CROWN, -1]));
   const by = (own) => Object.fromEntries(withOwn([], own, [], history()).map((s) => [s.name, s]));
   eq(by([])[AK].lots.map((l) => [l.status, l.fates[0].kind]), [["gone", "given"]]);
+  // Nur für solche Stücke steht „Verkauf eintragen“ auf der Karte, mit dem Tag des Abgangs. Die geöffnete Kiste gehört nicht dazu.
+  eq([by([])[AK].lots.map(maybeSold), goneTime(by([])[AK].lost) / DAY, by([])[BOX]?.lots.map(maybeSold) ?? []], [[true], 20050, []]);
+  eq([maybeSold({ status: "gone", fates: [{ kind: "tradeup" }] }), maybeSold({ status: "sold", fates: [] }), goneTime([{ kind: "opened", time: 1 }])], [false, false, null]);
   const sold = by([mine(isoOf(19999), "purchase", 1000), mine(isoOf(20052), "sale", 1300), mine(isoOf(20070), "sale", 80, CROWN)]);
   eq([lotsOf(sold[AK]), sold[AK].lost, sold[AK].got], [[["sold", 1, 1000, 1300]], [], []]);
   // Nie gekauft, aber verkauft: Der Erlös steht neben dem Kisteninhalt.
@@ -2027,6 +2031,36 @@ await test("Welt-ETF: Antworten lesen, Ausfälle verkraften", async () => {
   console.error = () => {};
   eq([await load("worldbank"), await load("ecb")], [null, null]);
   console.error = error;
+});
+await test("Übersetzungen: gleiche Platzhalter, alle Mehrzahlformen", () => {
+  const marks = (text) => [...text.matchAll(/\{\d\}/g)].map(([mark]) => mark).sort().join();
+  const wrong = Object.entries(TEXTS).filter(([key, all]) => all.length !== 3 || all.some((text, i) =>
+    (Array.isArray(text) && text.length !== (i ? 3 : 2)) || [text].flat().some((form) => !form || marks(form) !== marks(key))));
+  eq(wrong.map(([key]) => key), []);
+});
+await test("Sprachen: Mehrzahl, Preise und CSV", async () => {
+  // Die Sprache steht fest, sobald i18n.js geladen ist. Jede bekommt deshalb eine eigene Seite.
+  const inLanguage = (code) => new Promise((done, fail) => {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = `<base href="${document.baseURI}">${document.querySelector("script[type=importmap]").outerHTML}
+      <script>globalThis.skinledgerLanguage = "${code}";</` + `script><script type="module">
+        import { plural } from "../extension/lib/i18n.js";
+        import { parsePrice } from "../app/ui/alerts.js";
+        import { toCsv } from "../extension/lib/ledger.js";
+        parent.postMessage([[1, 3, 5].map((n) => plural(n, "Kauf", "Käufe")), ["1,234.50", "35,50", "35.50"].map(parsePrice), toCsv([]).includes(";")], "*");
+      </` + `script>`;
+    const stop = setTimeout(() => fail(new Error(`${code} antwortet nicht`)), 3000);
+    addEventListener("message", ({ data }) => { clearTimeout(stop); frame.remove(); done(data); }, { once: true });
+    document.body.append(frame);
+  });
+  const results = [];
+  for (const code of ["de", "en", "ru", "pl"]) results.push(await inLanguage(code));
+  eq(results, [
+    [["1 Kauf", "3 Käufe", "5 Käufe"], [null, 3550, 3550], true],
+    [["1 purchase", "3 purchases", "5 purchases"], [123450, 3550, 3550], false],
+    [["1 покупка", "3 покупки", "5 покупок"], [null, 3550, 3550], true],
+    [["1 zakup", "3 zakupy", "5 zakupów"], [null, 3550, 3550], true],
+  ]);
 });
 await test("Versionen: Programm überall gleich, Erweiterung nie neuer", () => eq([lock.version, lock.packages[""].version, compareVersions(manifest.version, program.version) <= 0], [program.version, program.version, true]));
 

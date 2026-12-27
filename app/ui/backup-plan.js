@@ -1,4 +1,5 @@
 /** Regeln der automatischen Sicherung: wann, unter welchem Namen und was dabei weg darf. Ohne Speicher und Oberfläche. */
+import { locale, t } from "./lib/i18n.js";
 import { hasData } from "./backup-file.js";
 import { isoToday } from "./manual.js";
 
@@ -22,7 +23,7 @@ export const countParts = ({ ledger = {}, manual, history }) => ({
 /** Fehlt gegenüber `before` irgendwo mehr als ein Fünftel, können Daten verloren gegangen sein. */
 export const hasShrunk = (before, now) => Object.entries(before).some(([part, count]) => (now[part] ?? 0) < count * 0.8);
 
-const dayText = (time) => new Date(time).toLocaleDateString("de-DE", { dateStyle: "medium" });
+const dayText = (time) => new Date(time).toLocaleDateString(locale, { dateStyle: "medium" });
 // Zeiten in der Zukunft stammen von einer verstellten Uhr und würden sonst lange alles aufhalten.
 const age = (time, now) => (time && time <= now ? now - time : Infinity);
 export const isBackupDue = ({ folder, days, savedAt }, now = Date.now()) => Boolean(folder && days) && age(savedAt, now) >= days * DAY_MS;
@@ -37,27 +38,27 @@ export function notReady(saved) {
 }
 
 const REASONS = {
-  folder: "Der Ordner ist gerade nicht erreichbar.",
-  write: "In den Ordner lässt sich gerade nicht schreiben. Vielleicht ist er voll oder schreibgeschützt.",
-  failed: "Die Sicherung ließ sich nicht erstellen.",
-  incomplete: "Deine Daten sind noch nicht vollständig geladen.",
-  empty: "Es gibt noch keine Daten zum Sichern.",
-  busy: "SkinLedger lädt gerade und sichert danach.",
+  folder: t`Der Ordner ist gerade nicht erreichbar.`,
+  write: t`In den Ordner lässt sich gerade nicht schreiben. Vielleicht ist er voll oder schreibgeschützt.`,
+  failed: t`Die Sicherung ließ sich nicht erstellen.`,
+  incomplete: t`Deine Daten sind noch nicht vollständig geladen.`,
+  empty: t`Es gibt noch keine Daten zum Sichern.`,
+  busy: t`SkinLedger lädt gerade und sichert danach.`,
 };
 const ADVICE = {
-  folder: "Schließe das Laufwerk an oder wähle in den Einstellungen einen anderen Ordner.",
-  write: "Schaffe dort Platz oder wähle in den Einstellungen einen anderen Ordner.",
-  failed: "Speichere in den Einstellungen eine Sicherung von Hand.",
-  incomplete: "Öffne den Browser und klicke auf „Aktualisieren“.",
+  folder: t`Schließe das Laufwerk an oder wähle in den Einstellungen einen anderen Ordner.`,
+  write: t`Schaffe dort Platz oder wähle in den Einstellungen einen anderen Ordner.`,
+  failed: t`Speichere in den Einstellungen eine Sicherung von Hand.`,
+  incomplete: t`Öffne den Browser und klicke auf „Aktualisieren“.`,
 };
 
 /** Was in den Einstellungen steht (`status`) und nach langer Zeit ohne Sicherung oben im Fenster (`note`). */
 export function describeBackup(state, problem, now = Date.now()) {
-  const last = state.savedAt ? `Zuletzt gesichert: ${dayText(state.savedAt)}.` : "Noch nicht gesichert.";
+  const last = state.savedAt ? t`Zuletzt gesichert: ${dayText(state.savedAt)}.` : t`Noch nicht gesichert.`;
   if (!state.days) return { status: state.savedAt ? last : "" };
   if (!problem) return { status: last };
   const status = `${last} ${REASONS[problem]}`;
   if (!ADVICE[problem]) return { status };
-  if (!isOverdue(state, now)) return { status: `${status} SkinLedger versucht es später noch einmal.` };
-  return { status: `${status} ${ADVICE[problem]}`, bad: true, note: `Die automatische Sicherung klappt seit Längerem nicht. ${status} ${ADVICE[problem]}` };
+  if (!isOverdue(state, now)) return { status: `${status} ${t`SkinLedger versucht es später noch einmal.`}` };
+  return { status: `${status} ${ADVICE[problem]}`, bad: true, note: `${t`Die automatische Sicherung klappt seit Längerem nicht.`} ${status} ${ADVICE[problem]}` };
 }
