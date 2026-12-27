@@ -15,7 +15,8 @@ export function capturePage() {
   const DEEPEST = 200;
   let left = 60000;
   let cut = false;
-  const short = (text) => text.replace(/\s+/g, " ").slice(0, LONGEST);
+  // Unsichtbare Trennstriche stehen mitten in Wörtern wie „Kaufpreis“, dann passt keine Überschrift mehr.
+  const short = (text) => text.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").slice(0, LONGEST);
 
   function read(el, depth) {
     if (left-- <= 0 || depth > DEEPEST) {

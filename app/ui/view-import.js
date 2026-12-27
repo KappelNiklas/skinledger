@@ -236,14 +236,19 @@ function openPage(sent) {
   if (!read) return "invalid";
   if ($("import").open && source) return "open";
   reset();
-  say();
+  say("Artikelnamen werden geladen …", "busy");
   renderPast();
   const { host, table, map, missed, others, cut } = read;
-  source = { file: host, table, map, page: { missed, others, cut } };
-  showSource(siteOf(host).name, `Seite ${host}`, "Von der Webseite gelesen. Prüfe, ob alles stimmt. In Klammern steht der erste Wert.");
+  const mine = { file: host, table, map, page: { missed, others, cut } };
+  source = mine;
   if (!$("import").open) $("import").showModal();
   $("import").scrollTop = 0;
-  prepareNames().then(preview).catch(console.error);
+  prepareNames().then(() => {
+    if (source !== mine) return; // Inzwischen neu geöffnet oder eine Datei gewählt.
+    say();
+    showSource(siteOf(host).name, `Seite ${host}`, "Von der Webseite gelesen. Prüfe, ob alles stimmt. In Klammern steht der erste Wert.");
+    return preview();
+  }).catch(console.error);
   return null;
 }
 
@@ -261,7 +266,7 @@ async function submit() {
   const fromPage = Boolean(source.page);
   reset();
   renderPast();
-  say(`${count(added.length, "Eintrag ist", "Einträge sind")} übernommen. Sie zählen jetzt unter „Ausgaben“ mit.${fromPage ? ` ${NEXT_PAGE}` : ""}`, "ok");
+  say(`${count(added.length, "Eintrag ist", "Einträge sind")} übernommen. ${added.length === 1 ? "Er zählt" : "Sie zählen"} jetzt unter „Ausgaben“ mit.${fromPage ? ` ${NEXT_PAGE}` : ""}`, "ok");
   $("import").scrollTop = 0;
 }
 
@@ -294,7 +299,7 @@ function renderPast() {
       say("Der Import ist entfernt.", "ok");
       $("import-choose").focus();
       // Eine offene Datei vergleicht sich neu mit dem, was jetzt noch da ist.
-      if (source) preview();
+      if (source && !$("import-form").hidden) preview();
     });
     return el("li", {}, el("div", {}, el("b", { textContent: places.join(", ") }),
       el("small", { textContent: `${formatDay(new Date(at))}, ${[purchases && count(purchases, "Kauf", "Käufe"), sales && count(sales, "Verkauf", "Verkäufe")].filter(Boolean).join(" und ")}` }), el("small", { textContent: file })), button);

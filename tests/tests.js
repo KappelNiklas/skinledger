@@ -1,4 +1,4 @@
-// Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe README.
+// Läuft im Browser gegen erfundene Daten, ohne Netz und ohne Konto. Start: siehe docs/technik.md.
 import { deepFind, describeShape, fingerprint, knownFrom, parseMoney, parseSteamDate, pool, request, toDate } from "../extension/lib/util.js";
 import { splitName } from "../extension/lib/ui.js";
 import { PRICE, resultText } from "../extension/lib/result.js";
@@ -1077,6 +1077,9 @@ await test("Seite übernehmen: das Programm nimmt nur genau die vereinbarten Fel
   // Fremdes HTML ist nur Text und macht die übrigen Zeilen nicht ungültig.
   const hostile = readSample({ path: "/purchases", title: "", html: `<h1>My purchases</h1><table><tr><th>Item</th><th>Price</th><th>Date</th></tr>${["&lt;img src=x onerror=alert(1)&gt;", "A\u202egnp | X (Factory New)", "x".repeat(5000), REDLINE].map((name) => `<tr><td>${name}</td><td>€5.00</td><td>2026-12-01</td></tr>`).join("")}</table>` });
   eq([hostile.entries.map((e) => e.name), hostile.missed, Boolean(readEntries({ host: "a.example", ...hostile }))], [["img src=x onerror=alert(1)", "Agnp | X (Factory New)", REDLINE], 1, true]);
+  // Auch Spaltennamen einer fremden Seite dürfen nicht alles ungültig machen. Unsichtbare Trennstriche stören das Erkennen nicht.
+  const odd = readSample({ path: "/purchases", title: "", html: `<h1>My purchases</h1><table><tr><th>Item</th><th>Kauf&shy;preis</th><th>Preis &lt;@&gt;</th><th>Da&shy;tum</th></tr><tr><td>${REDLINE}</td><td>&lrm;€5.00</td><td>€5.50</td><td>2026-12-01</td></tr></table>` });
+  eq([odd.labels, odd.entries[0].amounts, Boolean(readEntries({ host: "a.example", ...odd }))], [["Kaufpreis", "Preis"], ["€5.00", "€5.50"], true]);
 });
 await test("Seite übernehmen: Artikelnamen aus Kürzeln, Phasen und getrennten Angaben", () => {
   const name = (text) => { const item = readItem(text); return item && writeItem(item); };

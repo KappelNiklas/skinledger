@@ -45,6 +45,9 @@ const RECENT = /(recent|latest|last) (sales|purchases|orders|deals|trades|drops|
 const ITEM_CHART = /(price|sales?) histor|preisverlauf|verkaufsverlauf/i;
 const OWN = /\b(my|your|me|mine|account|profile?|user|wallet|personal|cabinet|dashboard|settings|orders?|purchases)\b|(?<!\p{L})(meine?|deine?|konto|benutzer)(?!\p{L})|我的/iu;
 
+/** Ohne Zeichen, die das Programm ablehnt, siehe page-entries.js. */
+const clean = (text) => text.replace(/[\p{Cc}\p{Cf}<>@]/gu, "").trim();
+
 /** Feld zu einem Spaltennamen: "person" und "skip" für alles, was nicht gebraucht wird, "" für Unbekanntes. */
 function fieldOf(label) {
   const plain = plainHeading(label.replace(/:\s*$/, ""));
@@ -118,7 +121,7 @@ function readRow({ node, cells }, heads, now) {
       const about = field || fieldOf(money.rest);
       if (about === "skip" || about === "person" || NOT_PRICE.test(plainHeading(money.rest))) continue;
       const currency = headingCurrency(label);
-      const amounts = money.amounts.map(({ text: amount, coin }) => ({ coin, text: currency && !coin && !hasCurrency(amount) ? `${amount} ${currency}` : amount, label: field === "amount" ? label.replace(/:\s*$/, "").slice(0, 30) : "" }));
+      const amounts = money.amounts.map(({ text: amount, coin }) => ({ coin, text: currency && !coin && !hasCurrency(amount) ? `${amount} ${currency}` : amount, label: field === "amount" ? clean(label.replace(/:\s*$/, "")).slice(0, 30) : "" }));
       if (about === "fee") row.fee ||= amounts[0].text;
       else row.amounts.push(...amounts);
       const item = readItem(sentence(money.rest));
@@ -132,7 +135,7 @@ function readRow({ node, cells }, heads, now) {
     }
     if (field === "amount" && /^[-+−–]?\s?\d[\d.,' ]*$/.test(text)) {
       const currency = headingCurrency(label);
-      row.amounts.push({ text: currency && !leaf.coin ? `${text} ${currency}` : text, coin: leaf.coin, label: label.slice(0, 30) });
+      row.amounts.push({ text: currency && !leaf.coin ? `${text} ${currency}` : text, coin: leaf.coin, label: clean(label).slice(0, 30) });
       continue;
     }
     if (field === "skip") continue;
@@ -321,7 +324,7 @@ function labelsOf(rows) {
 
 /** Genau das geht ans Programm, nichts sonst. */
 const entryOf = ({ name, date, rough, amounts, fee, kind, status, count }) =>
-  ({ name: name.replace(/[\p{Cc}\p{Cf}<>@]/gu, "").trim().slice(0, 150), date, rough, amounts: amounts.map((amount) => amount.slice(0, 40)), fee: fee.slice(0, 40), kind, status, count });
+  ({ name: clean(name).slice(0, 150), date, rough, amounts: amounts.map((amount) => amount.slice(0, 40)), fee: fee.slice(0, 40), kind, status, count });
 
 /** { size, entries, labels, missed } oder { size, problem }. */
 function readList(page, nodes, titles, list) {
