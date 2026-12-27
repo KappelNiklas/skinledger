@@ -1,7 +1,8 @@
 /**
  * Selbst eingetragene Käufe und Verkäufe als reine Rechnung. Ein Eintrag ist
  * { id, kind, name, count, cents, currency, day, place }: `cents` gilt für alle Stück zusammen, `day`
- * ist ein Tag wie "2025-01-06". Anzeige und Speichern stehen in view-entry.js und dashboard.js, gezählt
+ * ist ein Tag wie "2025-01-06". Aus einer Datei Eingelesenes hat dazu `import` (siehe import-plan.js) und,
+ * wenn es in Euro umgerechnet ist, `original` mit { cents, currency }. Anzeige und Speichern stehen in view-entry.js und dashboard.js, gezählt
  * wird in ledger.js.
  */
 import { parsePrice } from "./alerts.js";

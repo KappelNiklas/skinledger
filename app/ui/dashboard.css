@@ -366,6 +366,7 @@ dialog input:not([type=radio]) { width: 100%; flex: none; }
 #settings form { gap: 14px; }
 #settings h2 { font-size: 27px; margin-bottom: 6px; }
 #settings section { padding: 18px 20px; gap: 12px; border-radius: 14px; }
+#key-access > * + * { display: block; margin-top: 10px; }
 #settings h3, #accent legend, .switch { font-family: var(--display); font-size: 19px; font-weight: 700; }
 .choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; font-weight: 500; }
 button.danger { color: var(--bad); }
@@ -379,7 +380,7 @@ button.danger:hover:not(:disabled) { border-color: var(--bad); }
 .skin-head h2 { font-size: 32px; overflow-wrap: anywhere; }
 .skin-head > :last-child { padding-right: 44px; min-width: 0; }
 #skin-status { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
-#skin-close, #settings-close, #entry-close { position: absolute; top: 18px; right: 18px; padding: 6px 13px; z-index: 1; background: var(--card); }
+#skin-close, #settings-close, #entry-close, #import-close { position: absolute; top: 18px; right: 18px; padding: 6px 13px; z-index: 1; background: var(--card); }
 #skin-facts > div { min-width: min-content; flex-basis: 130px; background: var(--raised); padding: 14px 20px; }
 #skin-delta { color: var(--muted); }
 #skin .segmented { background: var(--raised); }
@@ -472,6 +473,35 @@ button.link:hover:not(:disabled) { background: none; color: var(--accent); }
 button.link:hover small { color: var(--accent); }
 @media (max-width: 420px) { .fields { gap: 12px; grid-template-columns: 1fr 1.6fr 1.1fr; } }
 
+/* Datei einlesen */
+#import { width: min(680px, calc(100vw - 32px)); }
+#import[open] { display: grid; gap: 16px; align-content: start; }
+#import > *, #import form > * { min-width: 0; }
+#import h2 { font-size: 27px; padding-right: 44px; }
+#import form { gap: 16px; }
+#import .row { align-items: center; }
+#import-file-name { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+#import-form .field select { width: 100%; text-overflow: ellipsis; }
+#import-open { font-weight: 600; color: var(--warn); }
+#import-open:empty { display: none; }
+#import-preview { display: grid; gap: 14px; width: 100%; padding-top: 16px; border-top: 1px solid var(--line); transition: opacity .15s; }
+#import-preview.waiting { opacity: .55; }
+#import-preview > * { min-width: 0; }
+#import-counts { gap: 12px 26px; }
+#import-counts .bad dd { color: var(--bad); }
+.import-choice { display: flex; gap: 10px; align-items: start; font-weight: 500; cursor: pointer; }
+#import .import-choice input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+#import-sample td:nth-child(2) { min-width: 130px; overflow-wrap: anywhere; }
+#import-details { display: grid; gap: 6px; }
+.import-rows { display: grid; gap: 12px; max-height: 260px; overflow-y: auto; margin-top: 6px; padding: 12px 14px; border-radius: 10px; background: var(--raised); font-size: 14.5px; overflow-wrap: anywhere; }
+.import-rows p { font-weight: 600; }
+.import-rows li { color: var(--muted); }
+#import-past { padding: 18px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; gap: 4px; }
+#import-list li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; }
+#import-list li + li { border-top: 1px solid var(--line); }
+#import-list li > div { min-width: 0; overflow-wrap: anywhere; }
+#import-list button { flex: none; padding: 6px 14px; }
+
 /* Weihnachten */
 #snow { position: fixed; inset: 0; z-index: 6; width: 100%; height: 100%; pointer-events: none; }
 #music svg { width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -483,6 +513,29 @@ dialog input[role=switch] { appearance: none; position: relative; flex: none; wi
 [role=switch]:checked::before { background: var(--on-fill, var(--on-accent)); translate: 20px 0; }
 #christmas-sound { display: flex; align-items: center; gap: 16px; width: 100%; font-weight: 500; }
 dialog #christmas-volume { flex: 1; width: auto; padding: 0; border: 0; background: none; accent-color: var(--fill); }
+
+/* Wunschliste */
+#wish-form { padding: 0; border: 0; background: none; display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) auto; gap: 14px 16px; align-items: start; }
+#wish-form .hint { color: var(--muted); }
+#wish-form .hint.bad { color: var(--bad); }
+#wish-form .hint:empty { display: none; }
+#wish-form .euro { flex: none; }
+#wish-form .euro input { width: 100%; background: var(--raised); }
+#wish-form > button { min-height: 44px; margin-top: calc(1lh + 6px); }
+#wish-summary:empty { display: none; }
+#wish-list li { position: relative; grid-template-rows: 1fr auto; gap: 10px; }
+.wish-goal { display: flex; justify-content: space-between; align-items: baseline; padding: 0 18px 13px; }
+.wish-goal small { font-size: 13.5px; }
+.wish-goal b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wish-remove { position: absolute; top: 11px; right: 11px; padding: 2px 9px; font-size: 14px; background: var(--card); color: var(--muted); }
+#wish-list .row button { flex: 1 1 auto; padding: 8px 12px; }
+#wish-undo { position: sticky; bottom: 16px; z-index: 3; justify-self: center; display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 26px rgb(0 0 0 / .25); }
+#wish-undo[hidden] { display: none; }
+#wish-undo button { flex: none; }
+@media (max-width: 760px) {
+  #wish-form { grid-template-columns: 1fr; }
+  #wish-form > button { margin-top: 0; }
+}
 
 @media (max-width: 1020px) {
   #past { scroll-margin-top: 160px; }

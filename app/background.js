@@ -9,6 +9,7 @@ import { loadPhaseList, loadPriceList } from "../extension/lib/csfloat.js";
 import { hasPhase } from "../extension/lib/phases.js";
 import { loadRates } from "../extension/lib/rates.js";
 import { SourceError } from "../extension/lib/util.js";
+import { ecbRates } from "./ecb-rates.js";
 
 const ICON = path.join(import.meta.dirname, "..", "extension", "icon128.png");
 /** So startet Windows das Programm: ohne Fenster. */
@@ -114,6 +115,7 @@ export function startBackground({ show, send }) {
   ipcMain.handle("offers", (event, names, fresh) => (Array.isArray(names) ? loadOffers(names.filter(isText), fresh === true).catch(quiet) : null));
   ipcMain.handle("item-names", () => itemNames().catch(quiet));
   ipcMain.handle("rates", (event, since) => loadRates(Number.isFinite(since) ? new Date(since) : new Date(), online()).catch(quiet));
+  ipcMain.handle("ecb-rates", (event, currency, since) => (/^[A-Z]{3}$/.test(currency) && Number.isFinite(since) ? ecbRates(currency, since, online()).catch(quiet) : null));
   ipcMain.handle("hidden", () => hidden);
   ipcMain.on("notify", (event, note) => [note?.title, note?.body, note?.open].every(isText) && notify(note));
   ipcMain.on("background", (event, wanted, checkedAt) => setBackground(wanted === true, Number.isFinite(checkedAt) ? checkedAt : null));

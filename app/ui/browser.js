@@ -101,10 +101,12 @@ const shipped = fetch("manifest.json").then((response) => response.json());
 export const taskFor = async (install) => extensionTask({ ...install, shipped: (await shipped).version, bridge: status.bridge - BRIDGE });
 /** Ab dieser Version liest die Erweiterung Doppler je Phase. */
 const PHASES_SINCE = "1.3.0";
-/** { outdated, blocked, task, phases }, siehe lib/install.js. `phases` richtet sich nach dem Ordner, denn von dort kommt reader.js immer frisch. */
+/** Ab dieser Version liest sie CSFloat auch ohne Key, über die Anmeldung im Browser. */
+const LOGIN_SINCE = "1.4.0";
+/** { outdated, blocked, task, phases, floatLogin }, siehe lib/install.js. Die letzten beiden richten sich nach dem Ordner, denn von dort kommt reader.js immer frisch. */
 export async function installState() {
   const install = await ask("install");
-  return { outdated: install.outdated, blocked: install.blocked, task: await taskFor(install), phases: compareVersions(install.folder, PHASES_SINCE) >= 0 };
+  return { outdated: install.outdated, blocked: install.blocked, task: await taskFor(install), phases: compareVersions(install.folder, PHASES_SINCE) >= 0, floatLogin: compareVersions(install.folder, LOGIN_SINCE) >= 0 };
 }
 export const openExtensionPage = () => ask("openExtensionPage");
 /** Stand aus der Zeit, als SkinLedger noch ganz im Browser lief: { data, look }. */

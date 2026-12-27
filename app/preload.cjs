@@ -10,9 +10,15 @@ contextBridge.exposeInMainWorld("native", {
   showExtension: () => ipcRenderer.send("show-extension"),
   // Verkaufshilfe, siehe steam-price.js.
   steamPrice: (name) => ipcRenderer.invoke("steam-price", name),
+  // Vergleich mit einem Welt-ETF, siehe world-index.js.
+  worldIndex: () => ipcRenderer.invoke("world-index"),
   // Preisalarme, siehe background.js.
   offers: (names, fresh) => ipcRenderer.invoke("offers", names, fresh),
   rates: (since) => ipcRenderer.invoke("rates", since),
+  // Bilder für die Wunschliste, siehe item-image.js.
+  itemImage: (name) => ipcRenderer.invoke("item-image", name),
+  // Datei-Import, siehe ecb-rates.js.
+  ecbRates: (currency, since) => ipcRenderer.invoke("ecb-rates", currency, since),
   itemNames: () => ipcRenderer.invoke("item-names"),
   notify: (note) => ipcRenderer.send("notify", note),
   background: (wanted, checkedAt) => ipcRenderer.send("background", wanted, checkedAt),

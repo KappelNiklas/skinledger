@@ -9,11 +9,14 @@ import { PRICE, VALUE, barPart, bar, resultRow, resultText, showResult } from ".
 import { symbolOf } from "./lib/item-look.js";
 import { searcher } from "./lib/search.js";
 import { $, delta, el, eur, eurAxis, formatDay, itemImage, num, radioGroup, shareText, showTooltip, splitName, tableParts, textRow, tile } from "./lib/ui.js";
+import { browserStatus } from "./browser.js";
 import { alertMark, showAlerts } from "./view-alerts.js";
 import { entryLink, newEntry, placeOf } from "./view-entry.js";
 import { initFound, renderFound } from "./view-found.js";
 import { showSale } from "./view-sale.js";
+import { showWish, wishOf } from "./view-wishes.js";
 import { initPast, pastDay, pastSeries, renderPast, showDay, waitingForPast } from "./view-past.js";
+import { renderWorth } from "./view-worth.js";
 
 const RANGE_TEXT = { 30: "in einem Monat", 91: "in 3 Monaten", 182: "in 6 Monaten", 365: "in einem Jahr", 1095: "in 3 Jahren", max: "seit Beginn" };
 const STATUS = { all: "Alle", owned: "Im Inventar", sold: "Verkauft", gone: "Nicht mehr da" };
@@ -188,6 +191,7 @@ export function renderInventory() {
   }
   renderInventoryResult(items, priced);
   renderMovers(range);
+  renderWorth();
 
   const notes = [];
   const none = items.filter((i) => !isLoading(i.name) && !state.prices[i.name]).length;
@@ -221,6 +225,7 @@ const firstDay = (lot) => (lot.buys.length ? today(lot.buys[0].date.getTime()) :
 
 function pairs(lot, price) {
   const today = price !== null ? eur(price) : isLoading(lot.skin.name) ? "lädt …" : "kein Preis";
+  if (lot.status === "none") return [["Heute", today]];
   const origin = lot.paid === null ? originText(lot.got) : null;
   return [
     origin ? ["Herkunft", origin] : ["Gekauft", lot.paid === null ? "–" : eur(lot.paid)],
@@ -454,6 +459,7 @@ function renderDetail() {
   if (view.detailRange === "buy" && firstDay(lot) === null) view.detailRange = "365";
   setDetailRange(view.detailRange);
   showAlerts(skin.name);
+  showWish(skin.name);
   const rows = journal(skin);
   $("skin-trades-box").hidden = !rows.length;
   $("skin-trades").replaceChildren(...tableParts(["Datum", "Was", "Einzelheiten", "Betrag"], rows.map((r) => {
@@ -467,7 +473,7 @@ function renderDetail() {
 
   if (series && !isLoading(skin.name) && series.d.length > 1) return renderDetailChart(lot, series, view.detailRange);
   $("skin-delta").replaceChildren();
-  $("skin-chart").replaceChildren(el("p", { className: "sub", textContent: isLoading(skin.name) ? "Der Preisverlauf ist noch nicht geladen." : "CSFloat kennt für diesen Artikel keinen Preisverlauf." }));
+  $("skin-chart").replaceChildren(el("p", { className: "sub", textContent: isLoading(skin.name) ? `Der Preisverlauf ist noch nicht geladen.${browserStatus().connected ? "" : " Dafür muss dein Browser mit der Erweiterung offen sein."}` : "CSFloat kennt für diesen Artikel keinen Preisverlauf." }));
   $("skin-legend").replaceChildren();
   $("skin-table").replaceChildren();
 }
@@ -487,6 +493,9 @@ function openLot(lot, range) {
   onOpen(lot.skin.name);
 }
 
+/** Name des Artikels im Fenster. */
+export const shownSkin = () => view.lot.skin.name;
+
 /** Nach neuen Daten: denselben Skin mit frischen Werten zeigen. */
 export function refreshDetail() {
   if (!$("skin").open) return;
@@ -502,9 +511,11 @@ export function openByName(name) {
   const known = state.skins.find((s) => s.name === name);
   if (known) return openLot(known.lots[0], "buy");
   // Ein Alarm kann für einen Doppler ohne Phase gelten, dann zeigt er das Bild einer Phase.
-  const look = state.past?.looks.get(name) ?? state.skins.find((s) => marketName(s.name) === name);
+  const past = state.past?.looks.get(name);
+  const look = past ?? state.skins.find((s) => marketName(s.name) === name) ?? wishOf(name);
   const skin = { name, icon: look?.icon, color: look?.color, owned: 0, buys: [], sales: state.entries.filter((e) => e.name === name && e.kind === "sale" && e.eur !== null), got: [], lost: [], lots: [] };
-  openLot({ skin, status: "gone", count: 1, buys: [], sales: [], got: [], free: true, fates: [], paid: null, soldFor: null, last: 0 }, "365");
+  // Was nie da war, ist auch nicht weg.
+  openLot({ skin, status: past || skin.sales.length ? "gone" : "none", count: 1, buys: [], sales: [], got: [], free: true, fates: [], paid: null, soldFor: null, last: 0 }, "365");
 }
 
 export function initSkins(shared, refreshPrice) {

@@ -1,7 +1,7 @@
 import { HEAD, SourceError } from "./util.js";
 import { loadMarketHistory, normalizeMarketItem } from "./steam-market.js";
 import { loadStoreHistory, normalizeStoreRow } from "./steam-store.js";
-import { applySaleProceeds, cashMovements, loadPhaseList, loadPriceList, loadTrades, loadTransactions, normalizeTrade, saleProceeds, unknownTypes } from "./csfloat.js";
+import { LoginError, applySaleProceeds, cashMovements, loadPhaseList, loadPriceList, loadTrades, loadTransactions, normalizeTrade, saleProceeds, unknownTypes } from "./csfloat.js";
 import { loadInventory } from "./inventory.js";
 import { hasPhase, lacksPhase, marketName } from "./phases.js";
 import { loadInventoryHistory } from "./steam-history.js";
@@ -69,12 +69,33 @@ function markTrades(mark, trades) {
   return mark && need <= HEAD ? { ...mark, need } : undefined;
 }
 
-async function fetchCsfloat(options, last) {
-  if (!options.key) throw new SourceError("Kein API-Key eingetragen.");
+/** Alle Konten, denen die Trades gehören. Kam nichts Neues dazu, ist es das vom letzten Mal. */
+function ownersOf({ items, partial }, field, last) {
+  const ids = items.map((trade) => trade[field]).filter(Boolean);
+  return ids.length ? ids : partial && last.steamId ? [last.steamId] : [];
+}
+
+/**
+ * Im Browser kann jederzeit ein anderes Konto angemeldet sein. Dann bleibt alles, wie es war, bis die
+ * Person es über „Käufe und Verkäufe neu laden“ bestätigt, siehe `forgetMarks`. Wer einen anderen Key
+ * einträgt, hat sich schon entschieden.
+ */
+function checkAccount(owners, previous) {
+  if (new Set(owners).size > 1) throw new SourceError("Während des Ladens hat bei CSFloat das Konto gewechselt. Klicke noch einmal auf „Aktualisieren“.");
+  const known = previous?.fullAt === 0 ? null : previous?.steamId;
+  if (known && owners[0] !== known) {
+    throw new SourceError("Im Browser ist bei CSFloat ein anderes Konto angemeldet als bisher. Melde dich dort mit dem bisherigen an. Soll das neue Konto gelten, klicke in den Einstellungen auf „Käufe und Verkäufe neu laden“.");
+  }
+}
+
+async function fetchCsfloat(options, last, previous) {
   const load = (loader, id) => loader({ ...options, known: last?.marks[id] });
   const bought = await load((o) => loadTrades("buyer", o), "buyer");
-  const sold = await load((o) => loadTrades("seller", o), "seller");
+  // Zwischen Käufen und Verkäufen: Gehören beide demselben Konto, gilt das auch für die Buchungen.
   const moves = await load(loadTransactions, "moves");
+  const sold = await load((o) => loadTrades("seller", o), "seller");
+  const owners = [...ownersOf(bought, "buyer_id", last), ...ownersOf(sold, "seller_id", last)];
+  if (!options.key) checkAccount(owners, previous);
   const fresh = { buyer: bought.items.map((t) => normalizeTrade(t, "buyer")), seller: sold.items.map((t) => normalizeTrade(t, "seller")) };
   const slimTrade = (t) => ({ ...slim(t), status: t.status, contractId: t.contractId });
   const trades = {
@@ -84,10 +105,12 @@ async function fetchCsfloat(options, last) {
   const proceeds = { ...(moves.partial ? last.proceeds : {}), ...saleProceeds(moves.items) };
   const all = [...trades.buyer, ...applySaleProceeds(trades.seller, proceeds)];
   const images = [...fresh.buyer, ...fresh.seller];
+  // Sonst kann es ein anderes Konto sein, und alles Nötige ist gerade geladen.
+  const older = bought.partial || sold.partial ? last : null;
   return {
     entries: all.filter((e) => e.status === "done").map(slim), trades, proceeds,
-    icons: { ...last?.icons, ...pick(images, "icon") }, colors: { ...last?.colors, ...pick(images, "color") },
-    steamId: bought.items[0]?.buyer_id ?? sold.items[0]?.seller_id ?? last?.steamId ?? null,
+    icons: { ...older?.icons, ...pick(images, "icon") }, colors: { ...older?.colors, ...pick(images, "color") },
+    steamId: owners[0] ?? null,
     open: all.filter((e) => e.status === "open").length,
     cash: [...cashMovements(moves.items), ...(moves.partial ? last.cash : [])],
     unknownTypes: [...new Set([...unknownTypes(moves.items), ...(moves.partial ? last.unknownTypes : [])])],
@@ -108,23 +131,39 @@ const isCurrent = (id, { format, entries }) => format === FORMATS[id] || (format
 /** Ab und zu alles laden, falls eine Quelle ältere Einträge nachträglich geändert hat. */
 const FULL_EVERY_MS = 30 * 864e5;
 
+/** Ob von CSFloat schon etwas da ist. */
+const hasTraded = (source) => Boolean(source?.entries?.length || source?.cash?.length || source?.trades?.buyer.length || source?.trades?.seller.length);
+
+/**
+ * CSFloat lässt sich gerade nicht lesen, weil die Anmeldung fehlt. Ein Fehler ist das nur, wenn von
+ * dort schon etwas da ist. Sonst benutzt die Person CSFloat vielleicht gar nicht, und es bleibt beim
+ * Hinweis in `note`.
+ */
+export function withoutLogin(previous, message) {
+  if (hasTraded(previous)) return { ...previous, error: message };
+  return { entries: [], syncedAt: null, complete: false, error: null, note: message };
+}
+
 /**
  * Lädt eine Quelle, möglichst nur Neues. Klappt das nur teilweise, bleibt ein früherer
  * vollständiger Stand erhalten, statt durch weniger Daten ersetzt zu werden.
  */
-export async function syncSource(id, previous, options, now = Date.now()) {
-  const usable = previous?.complete && isCurrent(id, previous) && now - previous.fullAt < FULL_EVERY_MS;
+export async function syncSource(id, before, options, now = Date.now()) {
+  // Der Hinweis galt für das letzte Mal.
+  const { note, ...previous } = before ?? {};
+  const usable = previous.complete && isCurrent(id, previous) && now - previous.fullAt < FULL_EVERY_MS;
   let result;
   try {
-    result = await FETCHERS[id](options, usable ? previous : null);
+    result = await FETCHERS[id](options, usable ? previous : null, previous);
   } catch (error) {
+    if (error instanceof LoginError) return withoutLogin(previous, error.message);
     result = { entries: [], error };
   }
   const { partial, ...data } = result;
   if (!data.error) return { ...data, error: null, complete: true, syncedAt: now, format: FORMATS[id], fullAt: partial ? previous.fullAt : now };
   if (result.error.name === "AbortError") throw result.error;
   const message = messageOf(result.error);
-  if (previous?.complete || !result.entries.length) {
+  if (previous.complete || !result.entries.length) {
     return { entries: [], syncedAt: null, complete: false, ...previous, error: message };
   }
   return { ...data, error: message, complete: false, syncedAt: now };

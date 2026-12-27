@@ -5,15 +5,24 @@ const API = "https://csfloat.com/api/v1";
 const PAGE_SIZE = 50;
 const PAUSE_MS = 1200;
 
+/** Ohne Key und ohne Anmeldung im Browser. Wer CSFloat nicht benutzt, landet immer hier, siehe `syncSource`. */
+export class LoginError extends SourceError {}
+
+/**
+ * Mit gespeichertem Key zählt nur der, sonst die Anmeldung im Browser. CSFloats eigene Erweiterung
+ * fragt `/me/trades` genauso ab, zusätzliche Kopfzeilen braucht es nicht.
+ */
 async function get(path, { key, signal, fetchFn }) {
-  const res = await request(`${API}${path}`, {
-    // Nur der Key zählt, die CSFloat-Anmeldung im Browser wird nicht mitgeschickt.
-    credentials: "omit",
-    headers: { Authorization: key },
-    signal,
-  }, fetchFn);
-  if (res.status === 401 || res.status === 403) {
-    throw new SourceError("CSFloat lehnt den API-Key ab. Prüfe, ob du ihn vollständig kopiert hast.");
+  const access = key ? { credentials: "omit", headers: { Authorization: key } } : { credentials: "include" };
+  const res = await request(`${API}${path}`, { ...access, signal }, fetchFn);
+  if (key && (res.status === 401 || res.status === 403)) {
+    throw new SourceError("CSFloat lehnt den API-Key ab. Prüfe, ob du ihn vollständig kopiert hast, oder lösche ihn. Ohne Key gilt deine Anmeldung bei CSFloat im Browser.");
+  }
+  if (res.status === 401) {
+    throw new LoginError("Du bist im Browser nicht bei CSFloat angemeldet. Öffne dort csfloat.com, melde dich an und klicke dann auf „Aktualisieren“.");
+  }
+  if (res.status === 403) {
+    throw new LoginError("CSFloat lässt die Erweiterung gerade nicht an deine Daten. Öffne im Browser csfloat.com, melde dich an und klicke dann auf „Aktualisieren“.");
   }
   if (res.status === 429) {
     throw new SourceError("CSFloat bremst gerade wegen zu vieler Anfragen. Versuche es später erneut.");

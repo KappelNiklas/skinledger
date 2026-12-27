@@ -4,9 +4,11 @@ import path from "node:path";
 import { BrowserWindow, Menu, app, ipcMain, nativeTheme, net, protocol, safeStorage, screen, shell } from "electron";
 import { startBackup } from "./backup.js";
 import { HIDDEN, startBackground, wantsHidden } from "./background.js";
+import { loadItemImage } from "./item-image.js";
 import { startLink } from "./link.js";
 import { steamPrices } from "./steam-price.js";
 import { cameBackHidden, startUpdate } from "./update.js";
+import { loadWorld } from "./world-index.js";
 
 const ROOT = path.join(import.meta.dirname, "..");
 /** Oberfläche zuerst, dann was sie mit der Erweiterung teilt: lib, Schriften, Farben. */
@@ -15,7 +17,7 @@ const FOLDERS = [path.join(ROOT, "app", "ui"), path.join(ROOT, "extension")];
 const EXTENSION = path.join(app.isPackaged ? process.resourcesPath : ROOT, "extension");
 const HOME = "app://skinledger/dashboard.html";
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".mp3": "audio/mpeg" };
-// Nach draußen gehen aus dem Fenster nur Artikelbilder. Alles andere laden die Erweiterung und das Programm dahinter: background.js und steam-price.js.
+// Nach draußen gehen aus dem Fenster nur Artikelbilder. Alles andere laden die Erweiterung und das Programm dahinter: background.js, steam-price.js und world-index.js.
 const POLICY = "default-src 'self'; img-src 'self' data: https://community.akamai.steamstatic.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 // Eigener Datenordner, etwa zum Ausprobieren neben dem echten.
@@ -152,6 +154,8 @@ else {
     });
     const steamPrice = steamPrices((url, init) => net.fetch(url, init));
     ipcMain.handle("steam-price", (event, name) => steamPrice(name));
+    ipcMain.handle("item-image", (event, name) => loadItemImage(name, (url, init) => net.fetch(url, init)));
+    ipcMain.handle("world-index", () => loadWorld((url, init) => net.fetch(url, init)));
     ipcMain.handle("status", () => link.status());
     ipcMain.on("send", (event, message) => link.send(message));
     ipcMain.handle("read-key", readKey);

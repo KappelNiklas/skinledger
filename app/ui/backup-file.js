@@ -5,8 +5,8 @@ const APP = "SkinLedger";
 const TYPE = "backup";
 /** Höher zählen, wenn sich der Aufbau der Datei selbst ändert. */
 export const FORMAT = 1;
-/** Gilt nur für diesen Rechner und diesen Moment. Der Key steht hier nur, falls er je im Speicher landet. */
-const LEFT_OUT = new Set(["syncing", "clearBrowser", "csfloatKey"]);
+/** Gilt nur für diesen Rechner und diesen Moment. Der Key steht hier nur, falls er je im Speicher landet. Die Kurse des Welt-ETFs lädt SkinLedger selbst neu. */
+const LEFT_OUT = new Set(["syncing", "clearBrowser", "csfloatKey", "world"]);
 
 /** Fehler mit einer Meldung, die direkt in der Oberfläche stehen darf. */
 export class BackupError extends Error {}
@@ -21,7 +21,7 @@ export const backupName = (now = new Date()) => `skinledger-sicherung-${isoToday
 export const countEntries = (data) => Object.values(data.ledger ?? {}).reduce((sum, source) => sum + (source.entries?.length ?? 0), data.manual?.length ?? 0);
 
 /** Gibt es etwas, das beim Laden verloren ginge? Einstellungen allein zählen nicht. */
-export const hasData = (data) => Boolean(countEntries(data) || data.inventory?.items?.length || data.history?.events?.length);
+export const hasData = (data) => Boolean(countEntries(data) || data.inventory?.items?.length || data.history?.events?.length || data.wishes?.length);
 
 // ---------- Prüfung. Sie lässt nichts durch, woran die Oberfläche beim nächsten Start scheitern würde.
 
@@ -42,16 +42,20 @@ const isEntry = shape({ name: isText, kind: isText, time: optional(isTime), cent
   paint: optional(isNumber), float: optional(isNumber), icon: optional(isText) });
 const isCash = shape({ time: optional(isTime), cents: isNumber });
 const isSource = shape({
-  entries: listOf(isEntry), cash: optional(listOf(isCash)), icons: optional(isObject), colors: optional(isObject), error: optional(isText),
+  entries: listOf(isEntry), cash: optional(listOf(isCash)), icons: optional(isObject), colors: optional(isObject), error: optional(isText), note: optional(isText),
   trades: optional(shape({ buyer: listOf(isEntry), seller: listOf(isEntry) })), proceeds: optional(isObject), unknownTypes: optional(listOf(isText)),
   marks: optional(isObject),
 });
-/** Eigene Einträge, siehe manual.js. */
+/** Eigene Einträge, siehe manual.js. Die letzten beiden Felder hat nur, was aus einer Datei eingelesen ist. */
 const isManual = shape({
   id: isText, name: isText, place: isText, kind: (kind) => kind === "purchase" || kind === "sale", currency: (currency) => currency === "EUR" || currency === "USD",
   count: (count) => Number.isInteger(count) && count >= 1 && count <= 10000, cents: (cents) => isNumber(cents) && cents > 0,
   day: (day) => isText(day) && /^20\d\d-\d\d-\d\d$/.test(day) && isTime(Date.parse(day)),
+  original: optional(shape({ cents: (cents) => isNumber(cents) && cents > 0, currency: (currency) => isText(currency) && /^[A-Z]{3}$/.test(currency) })),
+  import: optional(shape({ id: isText, at: isTime, file: isText, row: isText, time: optional(isTime) })),
 });
+/** Wunschliste, siehe wishes.js. */
+const isWish = shape({ name: isText, at: isTime, had: isCount, start: optional((cents) => isNumber(cents) && cents > 0), icon: optional(isText), color: optional(isText) });
 const isPiece = shape({ float: optional(isNumber), pattern: optional(isNumber), attached: optional(listOf(isText)) });
 const isItems = listOf(shape({ name: isText, count: isCount, paint: optional(isNumber), pieces: optional(listOf(isPiece)) }));
 const isPrice = (value) => shape({ at: isTime, d: listOf(isDay), c: listOf(isNumber) })(value) && value.d.length === value.c.length;
@@ -62,6 +66,7 @@ const isJumpItem = shape({ days: listOf((day) => Array.isArray(day) && day.lengt
 const KNOWN = {
   ledger: mapOf(isSource),
   manual: optional(listOf(isManual)),
+  wishes: optional(listOf(isWish)),
   rates: mapOf((rate) => isNumber(rate) && rate > 0),
   inventory: optional(shape({ items: optional(isItems), floatPrices: optional(mapOf(optional(isNumber))), error: optional(isText) })),
   history: optional(shape({

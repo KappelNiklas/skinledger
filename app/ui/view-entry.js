@@ -1,10 +1,11 @@
 /** Formular für Käufe und Verkäufe, die SkinLedger nicht selbst laden kann, siehe manual.js. */
 import { MANUAL, SOURCES, manualTime } from "./lib/ledger.js";
-import { lacksPhase, marketName, phaseNames } from "./lib/phases.js";
+import { lacksPhase, marketName } from "./lib/phases.js";
 import { rateOn } from "./lib/rates.js";
 import { searcher } from "./lib/search.js";
 import { $, el, eur, formatDay, money } from "./lib/ui.js";
-import { FIRST_DAY, bestNames, checkEntry, isoToday, nameFinder, placesOf, putEntry, sameDeal } from "./manual.js";
+import { collectNames, hasNames, loadNames } from "./item-names.js";
+import { FIRST_DAY, bestNames, checkEntry, isoToday, placesOf, putEntry, sameDeal } from "./manual.js";
 import { initSuggest } from "./suggest.js";
 
 const CONFIRM_MS = 4000;
@@ -17,8 +18,6 @@ let state;
 let save;
 /** Eintrag, der gerade geändert wird, sonst null. */
 let current = null;
-/** Alle Artikelnamen der Preisliste. null, solange sie fehlt. */
-let listed = null;
 let own = new Set();
 let names = [];
 let findName = () => null;
@@ -35,22 +34,7 @@ const read = () => ({
   amount: $("entry-amount").value, currency: $("entry-currency").value, day: $("entry-day").value, place: $("entry-place").value,
 });
 
-function collectNames() {
-  const looks = Object.entries(state.looks).filter(([, look]) => look.sellable).map(([name]) => name);
-  own = new Set([...state.skins.map((skin) => skin.name), ...looks]);
-  // Die Preisliste nennt Doppler nur ohne Phase.
-  names = [...new Set([...own, ...(listed ?? [])].flatMap((name) => [name, ...phaseNames(name)]))];
-  findName = nameFinder(names);
-}
-
-/** Die Liste kommt ohne Browser direkt von CSFloat. Ohne Netz bleiben die Namen, die schon bekannt sind. */
-async function loadNames() {
-  if (listed) return;
-  const list = await native.itemNames().catch(() => null);
-  if (!list?.length) return;
-  listed = list;
-  collectNames();
-}
+const readNames = () => ({ own, names, findName } = collectNames(state));
 
 function showProblems(problems) {
   for (const field of FIELDS) {
@@ -88,7 +72,7 @@ const isSameItem = (a, b) => a === b || (marketName(a) === marketName(b) && (lac
 function warningsFor(entry) {
   const warnings = [];
   if (!findName(entry.name)) {
-    warnings.push(listed ? "Diesen Artikel findet SkinLedger nicht. Wähle ihn am besten aus den Vorschlägen. Stimmt der Name nicht genau, fehlen Bild und heutiger Preis."
+    warnings.push(hasNames() ? "Diesen Artikel findet SkinLedger nicht. Wähle ihn am besten aus den Vorschlägen. Stimmt der Name nicht genau, fehlen Bild und heutiger Preis."
       : "SkinLedger kann den Namen gerade nicht prüfen, weil die Preisliste fehlt. Stimmt er nicht genau, fehlen Bild und heutiger Preis.");
   }
   if (lacksPhase(entry.name)) warnings.push("Welche Phase ist es? Wähle den Namen mit Phase, zum Beispiel „Doppler Phase 2“ oder „Doppler Ruby“, sonst gilt der Preis für alle Phasen zusammen.");
@@ -143,12 +127,14 @@ function submit() {
     showWarnings(warnings);
     if (warnings.length) return $("entry-warnings").scrollIntoView({ block: "nearest" });
   }
-  store(putEntry(state.manual, { ...entry, id: entry.id ?? crypto.randomUUID() }));
+  // Was aus einer Datei kam, gehört auch geändert noch zu seinem Import, siehe import-plan.js.
+  const same = current?.original && ["cents", "currency", "day"].every((field) => current[field] === entry[field]);
+  store(putEntry(state.manual, { ...entry, id: entry.id ?? crypto.randomUUID(), ...(current?.import ? { import: current.import } : {}), ...(same ? { original: current.original } : {}) }));
 }
 
 function open(entry) {
-  collectNames();
-  loadNames();
+  readNames();
+  loadNames().then((added) => added && readNames());
   kindInput(entry.kind).checked = true;
   $("entry-title").textContent = current ? "Eintrag ändern" : "Kauf oder Verkauf eintragen";
   $("entry-name").value = entry.name;

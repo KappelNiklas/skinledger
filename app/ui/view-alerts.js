@@ -28,19 +28,24 @@ const save = () => store.set({ alerts: { ...saved } });
 const rateNow = () => latestRate(state.rates, saved.rates);
 /** Gibt es etwas zu prüfen? Daran hängen auch der Betrieb im Hintergrund und der Start mit Windows. */
 const isActive = () => saved.list.length > 0 || saved.jumps.share > 0;
+/** Wünsche ohne Zielpreis brauchen nur Preise, solange das Fenster offen ist. Melden müssen sie nichts. */
+const wished = () => state.wishes.map((wish) => wish.name);
 const owned = () => (state.items ?? []).filter((item) => item.count > 0).map((item) => item.name);
 const isOld = (rate, days) => !rate || Date.now() - Date.parse(rate.day) > days * DAY;
 const forms = () => document.querySelectorAll("#skin-alerts form");
 
+/** Angebot der letzten Prüfung in US-Cent. Bekannt ist es nur bei Artikeln mit Alarm und auf der Wunschliste. */
+export const checkedOffer = (name) => saved.offers[name];
+
 /** Günstigstes Angebot in Euro-Cent aus der letzten Prüfung oder dem letzten Aktualisieren: { price, at }. */
-function offerNow(name) {
+export function offerNow(name) {
   const rate = rateNow();
   const [best] = [[saved.offers[name], saved.checkedAt], [state.inventory?.floatPrices?.[name], state.inventory?.syncedAt]]
     .filter(([usd]) => usd > 0).sort((a, b) => b[1] - a[1]);
   return rate && best ? { price: Math.round(best[0] / rate.value), at: best[1] } : null;
 }
 
-function timeText(at) {
+export function timeText(at) {
   const date = new Date(at);
   const day = date.toDateString() === new Date().toDateString() ? "heute" : `am ${formatDay(date)}`;
   return `${day} um ${date.toLocaleTimeString("de-DE", { timeStyle: "short" })} Uhr`;
@@ -50,7 +55,8 @@ function timeText(at) {
 
 function report(hits, just) {
   // Wer den Alarm gerade erst setzt, liest im Fenster, dass er schon erreicht ist.
-  const news = hits.filter((hit) => !(just && $("skin").open && current === hit.name && just.name === hit.name && just.side === hit.side));
+  const isSeen = just?.shown || ($("skin").open && current === just?.name);
+  const news = hits.filter((hit) => !(isSeen && just.name === hit.name && just.side === hit.side));
   if (!news.length) return;
   const note = describeHits(news, eur);
   const doppler = news.some((hit) => lacksPhase(hit.name)) ? "\nDoppler ohne Phase im Namen: Preis der günstigsten Phase." : "";
@@ -59,12 +65,12 @@ function report(hits, just) {
 
 async function runCheck(fresh, just) {
   clearTimeout(timer);
-  if (!isActive()) return;
+  if (!isActive() && !state.wishes.length) return;
   // Wer die Sprünge währenddessen einschaltet, ist bei der nächsten Prüfung dabei.
   // Doppler zählen bei Sprüngen nicht mit, siehe jumps.js. Ihre Phasen kosteten nur einen weiteren Abruf.
   const mine = saved.jumps.share ? owned().filter((name) => !hasPhase(name)) : [];
   try {
-    const result = await native.offers([...new Set([...saved.list.map((a) => a.name), ...mine])], fresh);
+    const result = await native.offers([...new Set([...saved.list.map((a) => a.name), ...wished(), ...mine])], fresh);
     if (isOld(rateNow(), RATE_DAYS)) saved.rates = (await native.rates()) ?? saved.rates;
     const rate = rateNow();
     if (!result || isOld(rate, RATE_DAYS_MOST)) {
@@ -74,7 +80,7 @@ async function runCheck(fresh, just) {
     failed = 0;
     const prices = Object.fromEntries(Object.entries(result.offers).map(([name, usd]) => [name, Math.round(usd / rate.value)]));
     const { list, hits } = checkAlerts(saved.list, prices);
-    const watched = new Set(list.map((a) => a.name));
+    const watched = new Set([...list.map((a) => a.name), ...wished()]);
     Object.assign(saved, { list, offers: Object.fromEntries(Object.entries(result.offers).filter(([name]) => watched.has(name))), checkedAt: result.at });
     let jumped = [];
     // Ohne geladenes Inventar bleibt der Stand, wie er war.
@@ -87,6 +93,7 @@ async function runCheck(fresh, just) {
     await save();
     report(hits, just);
     if (jumped.length) native.notify(describeJumps(jumped, (usd) => eur(usd / rate.value)));
+    options.onPrices();
   } finally {
     // Nach einem Fehlschlag in 1, 2, 4 … Minuten wieder, höchstens nach einer Stunde.
     timer = setTimeout(check, failed ? Math.min(HOUR, MINUTE * 2 ** (failed - 1)) : HOUR);
@@ -94,8 +101,11 @@ async function runCheck(fresh, just) {
   }
 }
 
-/** Eine Prüfung nach der anderen. `fresh` lädt die Preise auch, wenn sie erst ein paar Minuten alt sind. */
-function check({ fresh = false, just = null } = {}) {
+/**
+ * Eine Prüfung nach der anderen. `fresh` lädt die Preise auch, wenn sie erst ein paar Minuten alt sind. `just` ist
+ * der eben gesetzte Alarm, `shown` darin heißt, dass seine Stelle zu sehen ist.
+ */
+export function check({ fresh = false, just = null } = {}) {
   checking = checking.then(() => runCheck(fresh, just)).catch(console.error);
   return checking;
 }
@@ -198,7 +208,7 @@ function renderOverview() {
   $("alert-check").hidden = !isActive();
   const last = saved.checkedAt ? `Zuletzt geprüft: ${timeText(saved.checkedAt)}.` : "Noch nicht geprüft.";
   $("alert-checked").textContent = [
-    list.length ? "" : "Du hast noch keinen Preisalarm. Öffne einen Skin, dort legst du einen an.",
+    list.length ? "" : "Du hast noch keinen Preisalarm. Öffne einen Skin oder setze einen Wunsch auf die Wunschliste, dort legst du einen an.",
     isActive() ? last : "",
     isActive() && failed ? "Der letzte Versuch hat nicht geklappt, der nächste kommt von selbst." : "",
   ].filter(Boolean).join(" ");
@@ -227,6 +237,28 @@ function drop(name, side) {
   changed();
 }
 
+/** Zielpreis der Wunschliste: der Alarm „unter“ oder undefined. */
+export const goalOf = (name) => findAlert(saved.list, name, "below");
+export const setGoal = (name, target) => put(name, "below", target);
+/** Liefert den entfernten Alarm für restoreGoal. */
+export function removeGoal(name) {
+  const goal = goalOf(name);
+  if (goal) drop(name, "below");
+  return goal;
+}
+export function restoreGoal(goal) {
+  replaceOne(goal, [...removeAlert(saved.list, goal.name, goal.side), goal]);
+}
+
+const put = (name, side, target) => replaceOne({ name, side }, setAlert(saved.list, { name, side, target }, offerNow(name)?.price ?? null));
+
+/** Übernimmt eine Liste, in der sich dieser eine Alarm geändert hat. */
+function replaceOne({ name, side }, list) {
+  saved.list = list;
+  forms().forEach((form) => name === current && form.dataset.side === side && fillForm(form));
+  changed();
+}
+
 function submit(form) {
   const { side } = form.dataset;
   const target = parsePrice(form.querySelector("input").value);
@@ -236,13 +268,14 @@ function submit(form) {
     form.querySelector("input").focus();
     return;
   }
-  saved.list = setAlert(saved.list, { name: current, side, target }, offerNow(current)?.price ?? null);
-  fillForm(form);
-  changed();
+  put(current, side, target);
   check({ just: { name: current, side } });
 }
 
-/** `openSkin` zeigt einen Artikel, `onChange` zeichnet die Seite neu, `onHidden` erfährt, ob das Fenster versteckt ist. */
+/**
+ * `openSkin` zeigt einen Artikel, `onChange` zeichnet die Seite neu, `onPrices` folgt auf jede Prüfung mit neuen
+ * Preisen, `onHidden` erfährt, ob das Fenster versteckt ist.
+ */
 export async function initAlerts(shared, stored, hooks) {
   state = shared;
   options = hooks;

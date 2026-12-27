@@ -20,6 +20,7 @@
     <a href="#skins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-6 4 3.5L20 6M15 6h5v5"/></svg>Skins</a>
     <a href="#kisten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 11h17v8.500h-17zM3.500 11 5 5.500h14l1.500 5.500M9.500 11v3.500h5V11"/></svg>Kisten</a>
     <a href="#rueckblick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10.500h16M8.500 3.500V7M15.500 3.500V7M9 15.500l2.200 2 4-4"/></svg>Rückblick</a>
+    <a href="#wunschliste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 4.700 12.700a4.700 4.700 0 0 1 6.600-6.600l.7.7.7-.7a4.700 4.700 0 0 1 6.600 6.600z"/></svg>Wünsche</a>
   </nav>
   <div class="actions">
     <button type="button" id="music" class="quiet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.5z"/><path class="waves" d="M15.5 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/><path class="mute" d="m16 9.500 5 5M21 9.500l-5 5"/></svg><span id="music-text"></span></button>
@@ -72,11 +73,14 @@
     </ol>
     <p class="hint">Du hattest SkinLedger schon im Browser? Lade die Erweiterung trotzdem wie beschrieben, die alte Version kennt dieses Programm nicht. Entferne die alte nicht vorher, dann kommen deine Daten mit. Öffnet ein Klick auf das SkinLedger-Symbol noch eine Webseite, ist die alte Erweiterung geladen. Lade dann die neue aus dem Ordner oben.</p>
     <div class="restore">
-      <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Den CSFloat-Key trägst du danach neu ein.</p>
+      <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Ein CSFloat-Key ist nicht darin.</p>
       <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
       <p class="status" role="status" data-backup-status hidden></p>
       <p class="hint">Du hast woanders gekauft oder verkauft? Das kannst du auch ohne Browser eintragen.</p>
-      <button type="button" class="quiet" data-add-entry>Kauf oder Verkauf eintragen</button>
+      <div class="row">
+        <button type="button" class="quiet" data-add-entry>Kauf oder Verkauf eintragen</button>
+        <button type="button" class="quiet" data-import>Datei einlesen</button>
+      </div>
     </div>
   </section>
 
@@ -89,8 +93,8 @@
         <p>Melde dich im Browser mit der Erweiterung bei <a href="https://steamcommunity.com/market" target="_blank" rel="noreferrer">steamcommunity.com</a> und <a href="https://store.steampowered.com" target="_blank" rel="noreferrer">store.steampowered.com</a> an.</p>
       </li>
       <li>
-        <h3>CSFloat-Key eintragen</h3>
-        <p>Trage ihn unter „Einstellungen“ ein. Ohne Key fehlen nur deine Käufe und Verkäufe bei CSFloat.</p>
+        <h3>Bei CSFloat anmelden</h3>
+        <p>Melde dich im selben Browser bei <a href="https://csfloat.com" target="_blank" rel="noreferrer">csfloat.com</a> an. Benutzt du CSFloat nicht, überspringe das.</p>
       </li>
       <li>
         <h3>Daten laden</h3>
@@ -98,11 +102,14 @@
       </li>
     </ol>
     <div class="restore">
-      <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Den CSFloat-Key trägst du danach neu ein.</p>
+      <p class="hint">Du hast eine Sicherung? Damit bekommst du deine Daten zurück. Ein CSFloat-Key ist nicht darin.</p>
       <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
       <p class="status" role="status" data-backup-status hidden></p>
       <p class="hint">Du hast woanders gekauft oder verkauft? Das kannst du auch ohne Browser eintragen.</p>
-      <button type="button" class="quiet" data-add-entry>Kauf oder Verkauf eintragen</button>
+      <div class="row">
+        <button type="button" class="quiet" data-add-entry>Kauf oder Verkauf eintragen</button>
+        <button type="button" class="quiet" data-import>Datei einlesen</button>
+      </div>
     </div>
   </section>
 
@@ -111,6 +118,7 @@
       <h2>Ausgaben</h2>
       <div class="filters">
         <button type="button" class="quiet" data-add-entry title="Kauf oder Verkauf von einer anderen Seite eintragen">Eintragen</button>
+        <button type="button" class="quiet" data-import title="Käufe und Verkäufe von einem anderen Marktplatz aus einer Datei übernehmen">Datei einlesen</button>
         <label><span class="sr">Zeitraum</span><select id="period"></select></label>
         <fieldset class="segmented">
           <legend class="sr">Ansicht</legend>
@@ -236,6 +244,20 @@
         <section><h3>Am stärksten gestiegen</h3><ul class="movers" id="winners"></ul></section>
         <section><h3>Am stärksten gefallen</h3><ul class="movers" id="losers"></ul></section>
       </div>
+
+      <section id="worth" aria-labelledby="worth-title" hidden>
+        <div class="section-head">
+          <h3 id="worth-title">Hat es sich gelohnt?</h3>
+          <ul class="legend" id="worth-legend"><li><i class="spent"></i>Skins</li><li><i class="earned"></i>Welt-ETF</li></ul>
+        </div>
+        <p class="sub" id="worth-lead" role="status"></p>
+        <div class="view" id="worth-content">
+          <dl class="tiles" id="worth-tiles"></dl>
+          <div class="chart" id="worth-chart"></div>
+          <details><summary>Als Tabelle anzeigen</summary><div class="scroll numbers" id="worth-table"></div></details>
+          <details><summary>Was mitzählt</summary><ul class="notes" id="worth-notes"></ul></details>
+        </div>
+      </section>
       <ul class="notes" id="inventory-notes"></ul>
     </div>
 
@@ -303,6 +325,31 @@
       <div class="columns even" id="review-crafts"></div>
       <ul class="notes" id="review-notes"></ul>
     </div>
+  </div>
+
+  <div class="view" id="view-wunschliste" hidden>
+    <div class="page-head"><h2>Wunschliste</h2></div>
+    <section>
+      <form id="wish-form" novalidate>
+        <div class="field">
+          <label for="wish-name">Skin, den du noch nicht hast</label>
+          <input id="wish-name" placeholder="AK-47 | Redline (Field-Tested)" maxlength="200" aria-describedby="wish-name-note">
+          <ul class="suggest" id="wish-names" aria-label="Vorschläge"></ul>
+          <p class="hint" id="wish-name-note" role="status"></p>
+        </div>
+        <div class="field">
+          <label for="wish-goal">Zielpreis, falls du einen hast</label>
+          <span class="euro"><input id="wish-goal" inputmode="decimal" autocomplete="off" maxlength="20" aria-describedby="wish-goal-note"></span>
+          <p class="hint" id="wish-goal-note" role="status"></p>
+        </div>
+        <button>Hinzufügen</button>
+      </form>
+      <p class="sub">Kostet der Skin auf CSFloat nur noch den Zielpreis oder weniger, bekommst du eine Windows-Meldung. Das ist ein Preisalarm, im Fenster des Skins kannst du ihn ändern.</p>
+    </section>
+    <section id="wish-empty" hidden><h3>Noch keine Wünsche</h3><p>Such oben einen Skin aus. Hier siehst du dann, was er kostet und wie sich der Preis seitdem verändert hat.</p></section>
+    <p class="sub" id="wish-summary"></p>
+    <ul class="cards" id="wish-list"></ul>
+    <div id="wish-undo" role="status" hidden><p id="wish-undo-text"></p><button type="button" id="wish-undo-button" class="quiet">Rückgängig</button></div>
   </div>
 
   <div class="view" id="view-skins" hidden>
@@ -414,7 +461,7 @@
     <p class="hint" id="alert-hint"></p>
   </section>
   <details id="skin-trades-box" open><summary>Was damit passiert ist</summary><div class="scroll"><table id="skin-trades"></table></div></details>
-  <div class="row"><button type="button" id="skin-entry" class="quiet">Kauf oder Verkauf eintragen</button></div>
+  <div class="row"><button type="button" id="skin-entry" class="quiet">Kauf oder Verkauf eintragen</button><button type="button" id="skin-wish" class="quiet">Auf die Wunschliste</button></div>
   <details><summary>Verlauf als Tabelle anzeigen</summary><div class="scroll numbers" id="skin-table"></div></details>
   <p><a id="skin-link" target="_blank" rel="noreferrer">Bei CSFloat ansehen</a></p>
 </dialog>
@@ -475,19 +522,43 @@
   </form>
 </dialog>
 
+<input type="file" id="import-file" accept=".csv,.tsv,.txt,.json,text/csv,application/json" aria-label="Datei mit Käufen und Verkäufen auswählen" hidden>
+<dialog id="import" aria-labelledby="import-title">
+  <button type="button" id="import-close" class="quiet" aria-label="Schließen">✕</button>
+  <h2 id="import-title">Datei einlesen</h2>
+  <p class="hint">Käufe und Verkäufe von einem anderen Marktplatz, als CSV oder JSON. Excel-Tabellen speicherst du vorher als CSV. Übernommen wird erst, wenn du unten bestätigst.</p>
+  <div class="row"><button type="button" id="import-choose" autofocus>Datei wählen</button><span id="import-file-name"></span></div>
+  <p class="status" id="import-status" role="status" hidden></p>
+  <form id="import-form" novalidate hidden>
+    <div class="field">
+      <label for="import-place">Marktplatz</label>
+      <input id="import-place" placeholder="Skinport" maxlength="40">
+      <ul class="suggest" id="import-places" aria-label="Vorschläge"></ul>
+    </div>
+    <p class="hint" id="import-format"></p>
+    <div class="fields two" id="import-fields"></div>
+    <p id="import-open" role="status"></p>
+    <div id="import-preview">
+      <dl class="tiles" id="import-counts"></dl>
+      <label class="import-choice" id="import-similar-box"><input type="checkbox" id="import-similar"><span id="import-similar-text"></span></label>
+      <label class="import-choice" id="import-unknown-box"><input type="checkbox" id="import-unknown"><span id="import-unknown-text"></span></label>
+      <ul class="notes" id="import-notes"></ul>
+      <div class="scroll" id="import-sample-box"><table id="import-sample"></table></div>
+      <p class="hint" id="import-more"></p>
+      <div id="import-details"></div>
+    </div>
+    <button id="import-save"></button>
+  </form>
+  <section id="import-past" aria-labelledby="import-past-title">
+    <h3 id="import-past-title">Bisher eingelesen</h3>
+    <ul id="import-list"></ul>
+  </section>
+</dialog>
+
 <dialog id="settings" aria-labelledby="settings-title">
   <button type="button" id="settings-close" class="quiet" aria-label="Schließen">✕</button>
   <form method="dialog">
     <h2 id="settings-title">Einstellungen</h2>
-    <section>
-      <h3><label for="key">CSFloat-API-Key</label></h3>
-      <input id="key" type="password" autocomplete="off" spellcheck="false" autofocus>
-      <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er wird auf diesem Rechner verschlüsselt gespeichert und geht nur an csfloat.com.</p>
-      <div class="row">
-        <button value="save">Key speichern</button>
-        <button value="cancel" class="quiet" formnovalidate>Abbrechen</button>
-      </div>
-    </section>
     <section>
       <h3>Daten</h3>
       <label class="choice">Automatisch aktualisieren
@@ -505,7 +576,7 @@
     </section>
     <section>
       <h3>Sicherung</h3>
-      <p class="hint">Eine Sicherung ist eine Datei mit allen Daten und deiner Farbe, zum Beispiel für einen neuen PC. Der CSFloat-Key ist nicht dabei, den trägst du dort neu ein.</p>
+      <p class="hint">Eine Sicherung ist eine Datei mit allen Daten und deiner Farbe, zum Beispiel für einen neuen PC. Ein CSFloat-Key ist nie dabei.</p>
       <div class="row">
         <button type="button" id="backup-save" class="quiet">Sicherung speichern</button>
         <button type="button" class="quiet" data-backup-load>Sicherung laden</button>
@@ -556,8 +627,22 @@
       <label id="christmas-sound" hidden>Lautstärke <input type="range" id="christmas-volume" min="0" max="100"></label>
     </section>
     <section>
+      <h3>CSFloat</h3>
+      <p class="hint">SkinLedger liest deine Käufe und Verkäufe über deine Anmeldung bei csfloat.com im Browser.</p>
+      <details id="key-access">
+        <summary>API-Key benutzen</summary>
+        <p class="hint">Nur nötig, wenn du bei CSFloat nicht im Browser angemeldet bist. Ist ein Key gespeichert, gilt nur er. Zum Entfernen leere das Feld und speichere.</p>
+        <label for="key">CSFloat-API-Key</label>
+        <input id="key" type="password" autocomplete="off" spellcheck="false">
+        <p class="hint">Du erstellst ihn in deinem CSFloat-Profil unter „Developer“. Er wird auf diesem Rechner verschlüsselt gespeichert und geht nur an csfloat.com.</p>
+        <div class="row">
+          <button value="save">Key speichern</button>
+        </div>
+      </details>
+    </section>
+    <section>
       <h3>Löschen</h3>
-      <p class="hint">Deine Farbe und gespeicherte Sicherungen bleiben. Eigene Einträge lassen sich danach nur aus einer Sicherung zurückholen.</p>
+      <p class="hint">Deine Farbe und gespeicherte Sicherungen bleiben. Eigene Einträge und Wünsche lassen sich danach nur aus einer Sicherung zurückholen.</p>
       <button type="button" id="wipe" class="quiet danger">Gespeicherte Daten und Key löschen</button>
     </section>
   </form>

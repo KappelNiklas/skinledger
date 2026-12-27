@@ -15,7 +15,7 @@ import { byBox, sumCrafts, traceCrafts, valueCrafts } from "../extension/lib/cra
 import { reviewYear, reviewYears } from "../extension/lib/review.js";
 import { allItems, buildSkins, changeOf, gainOf, gainToday, inventorySeries, isPriceUnsure, sampleDays, totals } from "../extension/lib/portfolio.js";
 import { loadRates, parseRates, rateOn } from "../extension/lib/rates.js";
-import { SOURCES, analyze, forgetMarks, manualTime, monthlyFlow, ratesMissing, singlePieces, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries } from "../extension/lib/ledger.js";
+import { SOURCES, analyze, forgetMarks, manualTime, monthlyFlow, ratesMissing, singlePieces, syncHistory, syncInventory, syncRates, syncSource, toCash, toCsv, toEntries, withoutLogin } from "../extension/lib/ledger.js";
 import { fateBadge, fateText, fatesOf, itemMoves, originText } from "../extension/lib/fate.js";
 import { buildPast, eachStock, endOfDay, realEvents } from "../extension/lib/stock.js";
 import { loadInventoryHistory, parseClock, readVariable } from "../extension/lib/steam-history.js";
@@ -29,7 +29,16 @@ import { checkAlerts, cleanList, describeHits, latestRate, parsePrice, rearmAt, 
 import { JUMPS, checkJumps, cleanJumps, describeJumps, noJumps, recentJumps } from "../app/ui/jumps.js";
 import { floatNet, saleVerdict, steamLimits, steamNet } from "../app/ui/sale.js";
 import { readPrice, steamPrices } from "../app/steam-price.js";
-import { DEFAULT_DAYS, isDue } from "../app/ui/auto-sync.js";
+import { loadItemImage } from "../app/item-image.js";
+import { changeSince, findWish, fulfilled, keepWish, makeWish, removeWish, withStart } from "../app/ui/wishes.js";
+import { buildWorld, loadWorld, parseTable, parseWorldBank } from "../app/world-index.js";
+import { balances, floatMoves, investedLike, isWorldDue, keepWorld, monthEnds, ownFlows, verdict } from "../app/ui/worth.js";
+import { DEFAULT_DAYS, isDue, wantedParts } from "../app/ui/auto-sync.js";
+import { decode, jsonTable, parseCsv, readFile } from "../app/ui/import-file.js";
+import { formatOf, splitCents } from "../app/ui/import-formats.js";
+import { convertTable, dayFirstOf, decimalOf, finish, guess, openFields, parseWhen } from "../app/ui/import-rows.js";
+import { importsOf, planImport, removeImport, toManual } from "../app/ui/import-plan.js";
+import { ecbRates } from "../app/ecb-rates.js";
 import { bestNames, checkEntry, isoToday, nameFinder, placesOf, putEntry, sameDeal } from "../app/ui/manual.js";
 import { compareVersions, extensionTask } from "../app/ui/extension-version.js";
 import { describeUpdate } from "../app/ui/update-text.js";
@@ -257,7 +266,6 @@ await test("Fehlgeschlagener Abgleich behält den alten Stand", async () => {
   eq([kept.entries.length, kept.syncedAt, kept.complete, /bremst/.test(kept.error)], [1, 5, true, true]);
   const none = await syncSource("market", undefined, fail);
   eq([none.entries, none.syncedAt, none.complete], [[], null, false]);
-  eq((await syncSource("csfloat", undefined, {})).error, "Kein API-Key eingetragen.");
 });
 await test("CSV: deutsches Format, keine Formeln", () => {
   const entries = toEntries({ market: { entries: [entry(2025, 1, 6, "purchase", 1234, "EUR", '=A1;"x"')] } }, {});
@@ -427,23 +435,23 @@ await test("CSFloat: nur Neues, offene Trades und Gutschriften werden nachgetrag
   const sync = async (previous) => { calls = []; return syncSource("csfloat", JSON.parse(JSON.stringify(previous ?? null)), options, 1000); };
   const same = async (state) => { const seen = calls.join(""); eq(plain(state), plain(await sync())); return seen; };
   let state = await sync();
-  eq([state.error, state.entries.length, await same(state)], [null, 250, "bbbsssttxtxtx".replace("ttxtxtx", "txtxtx")]);
+  eq([state.error, state.entries.length, await same(state)], [null, 250, "bbbtxtxtxsss"]);
   state = await sync(state);
-  eq(await same(state), "bstx");
+  eq(await same(state), "btxs");
   // Ein Verkauf beginnt und zählt noch nicht.
   seller = [deal(1121, "pending"), ...seller];
   state = await sync(state);
-  eq([state.open, state.entries.length, await same(state)], [1, 250, "bstx"]);
+  eq([state.open, state.entries.length, await same(state)], [1, 250, "btxs"]);
   // Er wird fertig: Diese Liste wird ganz geladen, der Erlös kommt aus der neuen Buchung.
   seller = [deal(1122), deal(1121), ...seller.slice(1)];
   tx = [paid(1121), ...tx];
   state = await sync(state);
-  eq([state.open, state.entries.length, await same(state)], [0, 252, "bssstx"]);
+  eq([state.open, state.entries.length, await same(state)], [0, 252, "btxsss"]);
   eq(state.entries.find((e) => e.name === "Item 1122").gross, true);
   // Kommt die Buchung erst später, wird der Betrag nachgetragen.
   tx = [paid(1122), ...tx];
   state = await sync(state);
-  eq([state.entries.find((e) => e.name === "Item 1122").cents, await same(state)], [2022, "bstx"]);
+  eq([state.entries.find((e) => e.name === "Item 1122").cents, await same(state)], [2022, "btxs"]);
   // Ein offener Trade, der hinter 60 neueren liegt, darf nicht aus dem Blick geraten.
   buyer = [...down(300, 60, (i) => deal(i)), deal(131, "pending"), ...buyer];
   state = await sync(state);
@@ -451,6 +459,104 @@ await test("CSFloat: nur Neues, offene Trades und Gutschriften werden nachgetrag
   state = await sync(state);
   eq([state.open, state.entries.some((e) => e.name === "Item 131")], [0, true]);
   await same(state);
+});
+/** Nachgebautes CSFloat: `site.login` ist das im Browser angemeldete Konto, `keys` ordnet Keys Konten zu. */
+function fakeFloat(accounts, keys = {}) {
+  const site = { login: null, status: null, seen: [], onCall: null };
+  const options = { pauseMs: 0, fetchFn: async (url, init) => {
+    const u = new URL(url);
+    site.seen.push([init.method ?? "GET", u.pathname, init.credentials, init.headers?.Authorization ?? null]);
+    site.onCall?.(u);
+    const id = init.credentials === "include" ? site.login : keys[init.headers?.Authorization];
+    if (site.status) return json({}, site.status);
+    if (!id) return json({ code: 27, message: "authorization not set" }, 401);
+    const { buyer = [], seller = [], tx = [] } = accounts[id];
+    const isTx = u.pathname.endsWith("transactions");
+    const list = isTx ? tx : u.searchParams.get("role") === "buyer" ? buyer : seller;
+    const page = Number(u.searchParams.get("page")) * 50;
+    return json({ [isTx ? "transactions" : "trades"]: list.slice(page, page + 50), count: list.length });
+  } };
+  return { site, sync: async (previous, key = "", now = 1000) => (site.seen = [], syncSource("csfloat", previous && JSON.parse(JSON.stringify(previous)), { ...options, key }, now)) };
+}
+const floatTrades = (who, field, count) => Array.from({ length: count }, (_, i) => ({ id: `${who}-${field}-${i}`, contract_id: `${who}${i}`, state: "verified", created_at: new Date(1.7e12 - i * 36e5).toISOString(), [field]: who, contract: { price: 1000, item: { market_hash_name: `${who} ${i}`, icon_url: `i${who}`, rarity: 5 } } }));
+const FLOATS = {
+  anna: { buyer: floatTrades("anna", "buyer_id", 60), seller: floatTrades("anna", "seller_id", 3), tx: [{ id: "a", type: "deposit", balance_offset: 500, created_at: "2025-01-01" }] },
+  ben: { buyer: floatTrades("ben", "buyer_id", 2), seller: floatTrades("ben", "seller_id", 1) }, neu: {},
+};
+const whose = (state) => [...new Set(state.entries.map((e) => e.name.split(" ")[0]))].join();
+await test("CSFloat ohne Key: Anmeldung im Browser, mit Key nur der Key", async () => {
+  const { site, sync } = fakeFloat(FLOATS, { k: "ben" });
+  site.login = "anna";
+  const state = await sync();
+  eq([state.error, state.complete, state.entries.length, state.steamId, state.cash.length], [null, true, 63, "anna", 1]);
+  // Nur lesen, nur die beiden Adressen, keine zusätzlichen Kopfzeilen.
+  eq([...new Set(site.seen.map(String))], ["GET,/api/v1/me/trades,include,", "GET,/api/v1/me/transactions,include,"]);
+  eq([whose(await sync(null, "k")), [...new Set(site.seen.map((call) => call.slice(2).join()))]], ["ben", ["omit,k"]]);
+  // Beim zweiten Mal reicht je eine Seite.
+  const again = await sync(state);
+  eq([again.entries.length, site.seen.length, again.steamId], [63, 3, "anna"]);
+});
+await test("CSFloat: nicht angemeldet ist nur ein Fehler, wenn schon etwas da ist", async () => {
+  const { site, sync } = fakeFloat(FLOATS);
+  const none = await sync();
+  eq([none.error, none.entries, none.syncedAt, none.complete, /nicht bei CSFloat angemeldet/.test(none.note)], [null, [], null, false, true]);
+  site.status = 403;
+  eq((await sync(none)).error, null);
+  site.status = null;
+  // Angemeldet, aber nie gehandelt: vollständig geladen, kein Hinweis. Danach abgemeldet stört das auch nicht.
+  site.login = "neu";
+  const empty = await sync(none);
+  eq([empty.error, empty.note, empty.complete, empty.syncedAt, empty.steamId], [null, undefined, true, 1000, null]);
+  site.login = null;
+  eq((await sync(empty)).error, null);
+  site.login = "anna";
+  const state = await sync(none);
+  site.login = null;
+  const out = await sync(state);
+  eq([/nicht bei CSFloat angemeldet/.test(out.error), out.entries.length, out.syncedAt, out.note], [true, 63, 1000, undefined]);
+  // Andere Störungen bleiben Fehler, ein abgelehnter Key auch.
+  site.status = 500;
+  eq((await sync(none)).error, "CSFloat antwortet mit Fehler 500.");
+  site.status = null;
+  const refused = await sync(none, "falsch");
+  eq([/lehnt den API-Key ab/.test(refused.error), refused.note], [true, undefined]);
+});
+await test("CSFloat: zwei Konten werden nie vermischt", async () => {
+  const { site, sync } = fakeFloat(FLOATS, { a: "anna", b: "ben" });
+  const anna = await sync(null, "a");
+  // Vom Key zur Anmeldung mit demselben Konto: Es geht einfach weiter.
+  site.login = "anna";
+  eq([(await sync(anna)).entries.length, site.seen.length], [63, 3]);
+  // Ein anderes Konto im Browser, auch ein leeres oder nach über 30 Tagen: Der alte Stand bleibt.
+  for (const [login, now] of [["ben", 1000], ["neu", 1000], ["ben", 40 * 864e5]]) {
+    site.login = login;
+    const kept = await sync(anna, "", now);
+    eq([login, /anderes Konto/.test(kept.error), whose(kept), kept.entries.length, kept.steamId, kept.syncedAt], [login, true, "anna", 63, "anna", 1000]);
+  }
+  // Erst „Käufe und Verkäufe neu laden“ wechselt, dann ganz.
+  site.login = "ben";
+  const { csfloat } = forgetMarks({ csfloat: anna });
+  const ben = await sync(csfloat);
+  eq([ben.error, whose(ben), ben.entries.length, ben.steamId, ben.cash, Object.keys(ben.icons).length], [null, "ben", 3, "ben", [], 2]);
+  site.login = "neu";
+  const empty = await sync(csfloat);
+  eq([empty.error, empty.entries, empty.steamId], [null, [], null]);
+  // Ein anderer Key ist eine bewusste Entscheidung und gilt wie bisher sofort.
+  const byKey = await sync(anna, "b");
+  eq([byKey.error, whose(byKey), byKey.steamId], [null, "ben", "ben"]);
+  // Wechselt das Konto mitten im Laden, zählt nichts davon.
+  site.login = "anna";
+  site.onCall = (u) => { if (u.searchParams.get("role") === "seller") site.login = "ben"; };
+  const torn = await sync();
+  eq([/Während des Ladens/.test(torn.error), torn.entries], [true, []]);
+});
+await test("CSFloat: alte Erweiterung ohne Key, und was für das automatische Aktualisieren zählt", async () => {
+  const old = { entries: [entry(2025, 1, 1, "purchase", 100)], syncedAt: 5, complete: true, error: null };
+  eq([withoutLogin(old, "zu alt").error, withoutLogin(old, "zu alt").entries.length], ["zu alt", 1]);
+  eq([withoutLogin(undefined, "zu alt").error, withoutLogin(undefined, "zu alt").note], [null, "zu alt"]);
+  const parts = (csfloat, key) => wantedParts({ ledger: { market: 1, shop: 2, csfloat }, history: 3, inventory: 4 }, SOURCES, key).length;
+  // Noch nie versucht, ohne Anmeldung, ohne Anmeldung aber mit neuem Key, geladen.
+  eq([parts(undefined, ""), parts({ note: "x" }, ""), parts({ note: "x" }, "k"), parts(old, "")], [5, 4, 5, 5]);
 });
 await test("Wechselkurse werden nur ergänzt", async () => {
   const urls = [];
@@ -725,6 +831,161 @@ await test("Eigene Einträge: doppelt Eingetragenes erkennen, ändern an derselb
   eq([same(mine("2025-02-01", "purchase", 1000, AK, { id: "neu" })), same(mine("2025-02-01", "purchase", 1000))], ["manual", null]);
   const list = [mine("2025-01-01", "sale", 1), mine("2025-01-02", "sale", 2)];
   eq([putEntry(list, { ...list[0], cents: 9 }).map((e) => e.cents), putEntry(list, mine("2025-01-03", "sale", 3)).map((e) => e.cents)], [[9, 2], [1, 2, 3]]);
+});
+// ---------- Datei-Import
+
+const csv = (...lines) => readFile(lines.join("\r\n")).table;
+const TODAY = "2026-12-27";
+/** Liest wie das Fenster: raten, umwandeln, prüfen. `change` ändert die Zuordnung von Hand. */
+const readTable = (table, change = {}, { place = "Skinport", rates } = {}) => {
+  const read = convertTable(table, { ...guess(table), ...change });
+  return finish({ ...read, deals: read.deals.map((d) => ({ ...d, place: d.place || place })) }, { rates, today: TODAY });
+};
+const short = (d) => [d.day, d.kind, d.name, d.count, d.cents, d.currency];
+const reasons = (read) => read.dropped.map((d) => [d.line, d.reason, d.bad]);
+const anyName = { find: (name) => name, complete: true };
+let newIds = 0;
+const imported = (deals, id = "a", at = 1.7e12) => toManual(deals, { id, at, file: "x.csv" }, () => `n${newIds++}`);
+
+await test("Datei-Import: CSV mit Anführungszeichen, Umbrüchen und Zeilennummern", () => {
+  eq(parseCsv('a;"b;""c""\nd";e\r\n\r\nf;27" g;h', ";"), { records: [{ line: 1, cells: ["a", 'b;"c"\nd', "e"] }, { line: 4, cells: ["f", '27" g', "h"] }], open: 0 });
+  eq(parseCsv('a;b\nc;"d\ne;f', ";").open, 2);
+  const fails = (text) => { try { readFile(text); return "gelesen"; } catch (e) { return e.message.split(/[.,]/)[0]; } };
+  eq(["", "Datum;Betrag;Artikel", "{kaputt", "<html>", 'Datum;Artikel\n01.02.2025;"offen'].map(fails), ["Diese Datei ist leer", "In dieser Datei stehen nur Spaltennamen", "Diese JSON-Datei ist beschädigt oder unvollständig", "Das ist eine Webseite", "In Zeile 2 beginnt ein Anführungszeichen"]);
+  eq([decode(new Uint8Array([0x4b, 0xe4, 0x75, 0x66, 0x65])), decode(new Uint8Array([0xff, 0xfe, 0x41, 0])), decode(new TextEncoder().encode("Käufe"))], ["Käufe", "A", "Käufe"]);
+  const table = csv("sep=;", "Meine Käufe 2025;;", "Datum;Artikel;Betrag", "06.01.2025;X;1,00");
+  eq([table.columns, table.rows, table.before.map((r) => r.line)], [["Datum", "Artikel", "Betrag"], [{ line: 4, cells: ["06.01.2025", "X", "1,00"] }], [2]]);
+  // Ohne Spaltennamen geht keine Zeile verloren.
+  eq([csv("06.01.2025;X;1,00", "07.01.2025;Y;2,00")].map((t) => [t.columns, t.rows.length]), [[["Spalte 1", "Spalte 2", "Spalte 3"], 2]]);
+});
+await test("Datei-Import: deutsche Tabelle, jede Zeile bekommt einen Grund", () => {
+  const read = readTable(csv("Kaufdatum;Artikelname;Typ;Menge;Gesamtbetrag;Gebühr;Status",
+    `06.01.2025 14:30;${AK};Kauf;2;1.234,50 €;;Abgeschlossen`, `07.01.2025;${AK};Verkauf;1;50,00 €;2,50 €;abgeschlossen`,
+    "08.01.2025;X;Einzahlung;1;20,00 €;;Abgeschlossen", "09.01.2025;X;Kauf;1;5,00 €;;Storniert", "31.02.2025;X;Kauf;1;5,00 €;;Abgeschlossen",
+    "09.01.2025;X;Kauf;1;abc;;Abgeschlossen", "09.01.2025;X;Kauf;1,5;5,00 €;;Abgeschlossen", "09.01.2025;X;Kauf;1;0,00 €;;Abgeschlossen", "09.01.2028;X;Kauf;1;5,00 €;;Abgeschlossen",
+    "09.01.2025;;Kauf;1;5,00 €;;Abgeschlossen", "09.01.2025;X;Kauf;1;5,00 $;;Abgeschlossen;mehr", "09.01.2025;X;Kauf;1;5,00 €;;Komisch", "09.01.2025;X;Tausch;1;5,00 €;;Abgeschlossen"));
+  eq(read.deals.map(short), [["2025-01-06", "purchase", AK, 2, 123450, "EUR"], ["2025-01-07", "sale", AK, 1, 4750, "EUR"]]);
+  eq(reasons(read), [[4, "Art „Einzahlung“ ist kein Kauf oder Verkauf", false], [5, "Nicht abgeschlossen („Storniert“)", false], [6, "Datum „31.02.2025“ ist unklar", true], [7, "Betrag „abc“ ist unklar", true],
+    [8, "Anzahl „1,5“ geht nicht", true], [9, "Betrag ist 0", true], [10, "Dieser Tag liegt in der Zukunft", true], [11, "Artikel fehlt", true], [12, "Mehr Spalten als die Kopfzeile, die Werte sind verschoben", true],
+    [13, "Status „Komisch“ ist unbekannt", true], [14, "Art „Tausch“ ist kein Kauf oder Verkauf", true]]);
+});
+await test("Datei-Import: englische Tabelle, Währung und Reihenfolge im Datum", () => {
+  const table = csv("Date,Item Name,Type,Quantity,Unit Price (USD)", '12/31/2025,"AK, X",Purchase,3,"1,200.50"', "01/02/2025,Y,Sold,1,0.99");
+  eq(guess(table), { name: "col:1", date: "col:0", dayFirst: false, amount: "col:4", each: true, kind: "col:2", currency: "USD", fee: "", count: "col:3", status: "", place: "" });
+  eq(readTable(table).deals.map(short), [["2025-12-31", "purchase", "AK, X", 3, 360150, "USD"], ["2025-01-02", "sale", "Y", 1, 99, "USD"]]);
+  // Nichts raten, was offen ist: Reihenfolge, Währung und ob es Käufe sind.
+  const vague = csv("Date,Item,Price", "03/04/2025,X,1.50");
+  eq([openFields(vague, guess(vague)), openFields(vague, { ...guess(vague), dayFirst: true, currency: "EUR", kind: "sale" })], [["kind", "dayFirst", "currency"], []]);
+  eq(readTable(vague, { dayFirst: true, currency: "EUR", kind: "sale" }).deals.map(short), [["2025-04-03", "sale", "X", 1, 150, "EUR"]]);
+  eq([["13/01/2025"], ["01/13/2025"], ["01/02/2025"], ["13/01/2025", "01/13/2025"], ["2025-01-02", "01.02.2025"]].map(dayFirstOf), [true, false, null, null, undefined]);
+});
+await test("Datei-Import: Daten und Beträge in vielen Schreibweisen", () => {
+  const day = (text, first) => parseWhen(text, first)?.day ?? null;
+  eq(["2025-01-06", "2025/1/6", "6.1.25", "6. Januar 2025", "6 Jan 2025", "Jan 6, 2025", "Mon, 06 Jan 2025 10:00", "2025年1月6日", String(new Date(2025, 0, 6, 12).getTime()), String(new Date(2025, 0, 6, 12).getTime() / 1000)].map((t) => day(t)), Array(10).fill("2025-01-06"));
+  eq([day("06/01/2025", true), day("01-06-2025", false), day("2025-13-01"), day("gestern"), day("45663")], ["2025-01-06", "2025-01-06", null, null, null]);
+  eq([parseWhen("2025-01-06T10:00:00+02:00").time, parseWhen("2025-01-06 08:00 UTC").time, parseWhen("01/06/2025 8:05 PM", false).time], [Date.UTC(2025, 0, 6, 8), Date.UTC(2025, 0, 6, 8), new Date(2025, 0, 6, 20, 5).getTime()]);
+  const cents = (values, change) => readTable(csv("Datum;Artikel;Betrag", ...values.map((v) => `06.01.2025;X;${v}`)), { kind: "purchase", currency: "EUR", ...change });
+  eq(cents(["1.234,50 €", "1 234,5", "EUR 7", "1'234,56", "0,345", "−3,00 €"]).deals.map((d) => d.cents), [123450, 123450, 700, 123456, 35]);
+  eq(cents(["12.345", "1,00"]).deals.map((d) => d.cents), [1234500, 100]);
+  // Allein kann „12.345“ beides heißen, dann lieber keinen Betrag.
+  eq([reasons(cents(["12.345"])), reasons(cents(["5 $"])), reasons(cents(["1.23.4", "2 bis 3"]))], [[[2, "Betrag „12.345“ ist unklar", true]], [[2, "Beim Betrag steht eine andere Währung", true]], [[2, "Betrag „1.23.4“ ist unklar", true], [3, "Betrag „2 bis 3“ ist unklar", true]]]);
+  eq([decimalOf(["1,50", "2.50"]), decimalOf(["12.345", "1.5"]), decimalOf(["1,234.5"])], [null, ".", "."]);
+});
+await test("Datei-Import: Minus für Käufe, einzelne Rückbuchungen fallen auf", () => {
+  const signs = csv("Date;Item;Amount", "2025-01-06;X;-5.00 EUR", "2025-01-07;X;6.00 EUR");
+  eq([guess(signs).kind, readTable(signs).deals.map((d) => [d.kind, d.cents])], ["sign", [["purchase", 500], ["sale", 600]]]);
+  const typed = readTable(csv("Date;Item;Type;Amount", "2025-01-06;X;buy;-5.00 EUR", "2025-01-07;X;buy;5.00 EUR", "2025-01-07;X;sell;6.00 EUR"));
+  eq([typed.deals.map((d) => [d.kind, d.cents]), typed.dropped.map((d) => d.line)], [[["purchase", 500], ["sale", 600]], [3]]);
+});
+await test("Datei-Import: andere Währungen nur mit EZB-Kurs vom Tag", async () => {
+  const table = csv("Date;Item;Price", "2025-01-06;X;¥71.90", "2025-01-05;Y;¥71.90", "2024-06-01;Z;¥71.90");
+  const map = { kind: "purchase", currency: "CNY" };
+  eq([guess(table).currency, openFields(table, { ...guess(table), kind: "purchase" })], ["", ["currency"]]);
+  const rates = { CNY: { "2025-01-03": 7.0, "2025-01-06": 7.19 } };
+  const read = readTable(table, map, { rates });
+  eq(read.deals.map((d) => [d.cents, d.currency, d.original]), [[1000, "EUR", { cents: 7190, currency: "CNY" }], [1027, "EUR", { cents: 7190, currency: "CNY" }]]);
+  eq([read.dropped[0].line, /^Für CNY gibt es am .*2024 keinen EZB-Kurs$/.test(read.dropped[0].reason)], [4, true]);
+  eq([reasons(readTable(table, map))[0][1].slice(0, 32), reasons(readTable(csv("Date;Item;Price;Currency", "2025-01-06;X;5;BTC"), { kind: "sale" }))], ["EZB-Kurs für CNY nicht geladen. ", [[2, "Währung „BTC“ kennt SkinLedger nicht", true]]]);
+  const asked = [];
+  const answer = (text, status = 200) => async (url) => (asked.push(url), new Response(text, { status }));
+  eq([await ecbRates("CNY", Date.UTC(2025, 0, 16), { fetchFn: answer("KEY,TIME_PERIOD,OBS_VALUE\nK,2025-01-06,7.19") }), await ecbRates("RUB", 0, { fetchFn: answer("") }), await ecbRates("XXX", 0, { fetchFn: answer("", 404) })], [{ "2025-01-06": 7.19 }, {}, {}]);
+  eq(/D\.CNY\.EUR\.SP00\.A\?startPeriod=2025-01-0[56]&/.test(asked[0]), true);
+});
+await test("Datei-Import: dieselbe Datei legt nichts doppelt an, zwei gleiche Käufe zählen beide", () => {
+  const lines = ["Datum;Artikel;Betrag", `06.01.2025;${BOX};0,50 €`, `06.01.2025;${BOX};0,50 €`, `07.01.2025;${AK};9,00 €`];
+  const read = (rows, options) => readTable(csv(...rows), { kind: "purchase" }, options);
+  const plan = (result, manual) => { const p = planImport(result, manual, anyName); return [p.fresh.filter((d) => !d.similar).length, p.fresh.filter((d) => d.similar).length, p.present.length]; };
+  eq(plan(read(lines), []), [3, 0, 0]);
+  const manual = imported(planImport(read(lines), [], anyName).fresh);
+  eq([plan(read(lines), manual), plan(read([...lines, `06.01.2025;${BOX};0,50 €`]), manual), plan(read(lines), manual.slice(1))], [[0, 0, 3], [1, 0, 3], [1, 0, 2]]);
+  // Mit anderem Ort, anderer Währung oder nach dem Ändern eines Eintrags kommt nichts still doppelt dazu.
+  eq(plan(read(lines, { place: "Waxpeer" }), manual), [0, 3, 0]);
+  eq(plan(readTable(csv(...lines.map((l) => l.replace(" €", ""))), { kind: "purchase", currency: "EUR" }), manual), [0, 3, 0]);
+  eq(plan(read(lines), manual.map((e) => ({ ...e, name: "Y", cents: 1 }))), [0, 0, 3]);
+  // Selbst Eingetragenes: am selben Tag und Ort dasselbe, einen Tag daneben nur vielleicht. Jeder Eintrag zählt einmal.
+  const own = (day) => mine(day, "purchase", 50, BOX);
+  eq([plan(read(lines), [own("2025-01-06")]), plan(read(lines), [own("2025-01-05")]), plan(read(lines), [own("2025-01-03")])], [[2, 0, 1], [2, 1, 0], [3, 0, 0]]);
+});
+await test("Datei-Import: gleicher Tag und Preis, aber andere Uhrzeit ist ein anderer Kauf", () => {
+  const read = (time, head = "Date;Item;Price") => readTable(csv(head, `2025-01-06 ${time};${BOX};0.50 EUR`), { kind: "purchase" });
+  const manual = imported(read("10:00").deals);
+  const kinds = (result) => { const p = planImport(result, manual, anyName); return [p.fresh.map((d) => d.similar), p.present.length]; };
+  eq([kinds(read("15:00")), kinds(read("10:00")), kinds(read("10:00", "Date;Item;Total price"))], [[[false], 0], [[], 1], [[], 1]]);
+  eq(kinds(readTable(csv("Date;Item;Price;Order", `2025-01-06;${BOX};0.50 EUR;77`), { kind: "purchase" })), [[true], 0]);
+});
+await test("Datei-Import: unbekannte Artikel, Importe auflisten und ganz entfernen", () => {
+  const read = readTable(csv("Datum;Artikel;Betrag;Art", "06.01.2025;ak-47 case hardened (field-tested);9,00 €;Kauf", "06.01.2025;Hut;1,00 €;Verkauf"));
+  const plan = planImport(read, [], { find: nameFinder([AK]), complete: true });
+  eq(plan.fresh.map((d) => [d.name, d.unknown]), [[AK, false], ["Hut", true]]);
+  eq(planImport(read, [], { find: () => null, complete: false }).fresh.map((d) => d.unknown), [false, false]);
+  const own = mine("2025-01-01", "sale", 5);
+  const manual = [own, ...imported(plan.fresh, "a", 1), ...imported(plan.fresh.slice(1), "b", 2)];
+  eq(importsOf(manual).map((i) => [i.id, i.places, i.purchases, i.sales]), [["b", ["Skinport"], 0, 1], ["a", ["Skinport"], 1, 1]]);
+  eq([removeImport(manual, "a").map((e) => e.import?.id), removeImport(removeImport(manual, "a"), "b")], [[undefined, "b"], [own]]);
+  eq(reasons(readTable(csv("Datum;Artikel;Betrag;Art", "06.01.2025;X;9,00 €;Kauf"), {}, { place: "Steam-Markt" })), [[2, "Käufe und Verkäufe bei „Steam-Markt“ lädt SkinLedger selbst", false]]);
+});
+await test("Datei-Import: Skinport-Transaktionen mit Gebühr, Erstattung und mehreren Artikeln", () => {
+  const t = (id, type, amount, items, more = {}) => ({ id, type, sub_type: null, status: "complete", amount, fee: null, currency: "EUR", items: items && items.map(([sale_id, market_hash_name, price]) => ({ sale_id, market_hash_name, amount: price, currency: "EUR", finish: null })), created_at: "2025-01-06T12:00:00.000Z", updated_at: "2025-01-06T12:00:00.000Z", ...more });
+  const data = { pagination: { page: 1 }, data: [t(1, "credit", 1.57, [[11, AK, 1.57]], { fee: 0.09 }), t(2, "withdraw", 1333.7, null), t(3, "purchase", 90.01, [[12, AK, 60], [13, BOX, 30.01]]),
+    t(4, "purchase", 5, [[14, BOX, 5]]), t(5, "refund", 5, [[14, BOX, 5]]), t(6, "purchase", 5, [[15, BOX, 5]], { status: "pending" }), t(7, "refund", 5, [[99, BOX, 5]])] };
+  const format = formatOf(data);
+  const read = format.read(data);
+  eq([format.place, formatOf([data, data]).place, formatOf([{ a: 1 }]), formatOf({ data: [] })], ["Skinport", "Skinport", null, null]);
+  eq(read.deals.map((d) => [d.kind, d.name, d.cents]), [["sale", AK, 148], ["purchase", AK, 6000], ["purchase", BOX, 3001]]);
+  eq(reasons(read), [[2, "Art „withdraw“ ist kein Kauf oder Verkauf", false], [4, "Wurde erstattet", false], [5, "Erstattung", false], [6, "Nicht abgeschlossen („pending“)", false], [7, "Erstattung zu einem Geschäft, das nicht in dieser Datei steht", true]]);
+  // Beim ersten Mal war Kauf 14 noch nicht erstattet.
+  const before = { data: data.data.filter((x) => x.id !== 5) };
+  const manual = imported(finish({ ...read, deals: format.read(before).deals.map((d) => ({ ...d, place: "Skinport" })) }, { today: TODAY }).deals);
+  const plan = planImport({ deals: read.deals.map((d) => ({ ...d, place: "Skinport" })), dropped: read.dropped }, manual, anyName);
+  eq([manual.length, plan.fresh.length, plan.present.length, plan.undone.map((e) => e.import.row)], [4, 0, 3, ["skinport purchase 14"]]);
+  eq([splitCents(100, [1, 1, 1]), splitCents(1, [5, 5])], [[33, 34, 33], [1, 0]]);
+});
+await test("Datei-Import: Waxpeer und DMarket aus ihren Schnittstellen", () => {
+  const w = (id, action, status, more = {}) => ({ id, action, status, price: 47000, give_amount: 46000, name: AK, phase: null, game: "csgo", date: "2025-01-06T12:00:00.000Z", ...more });
+  const wax = { success: true, data: { trades: [w(1, "buy", 5), w(2, "sell", 5), w(3, "buy", 6), w(4, "buy", 4), w(5, "buy", 5, { game: "rust" }), w(6, "buy", 5, { name: "★ Karambit | Gamma Doppler (Factory New)", phase: "Phase 3" })], transactions: [{ type: "BTC" }] } };
+  const read = formatOf(wax).read(wax);
+  eq(read.deals.map((d) => [d.kind, d.name, d.cents, d.currency, d.day]), [["purchase", AK, 4700, "USD", "2025-01-06"], ["sale", AK, 4600, "USD", "2025-01-06"], ["purchase", "★ Karambit | Gamma Doppler Phase 3 (Factory New)", 4700, "USD", "2025-01-06"]]);
+  eq(read.dropped.map((d) => d.reason), ["Abgebrochen oder erstattet", "Noch nicht abgeschlossen", "Anderes Spiel („rust“)", "Ein- oder Auszahlung"]);
+  const usd = (Amount) => ({ Currency: "USD", Amount });
+  const d = (more) => ({ OfferID: "o", TargetID: "t", AssetID: "a", Price: usd(5), Amount: "1", Title: AK, Status: "successful", ...more });
+  const dm = [{ Trades: [d({ OfferClosedAt: "1736164800", Fee: { Amount: usd(0.1) } }), d({ OfferClosedAt: "1736164800", Fee: {} })] }, { Trades: [d({ ClosedAt: "1736164800" }), d({ ClosedAt: "1736164800", Status: "reverted" }), d({ ClosedAt: "1736164800", Amount: "2" })] }];
+  const sold = formatOf(dm).read(dm);
+  eq([sold.deals.map((x) => [x.kind, x.cents, x.day]), sold.dropped.map((x) => [x.line, x.bad])], [[["sale", 490, "2025-01-06"], ["purchase", 500, "2025-01-06"]], [[2, true], [4, false], [5, true]]]);
+});
+await test("Datei-Import: beliebiges JSON wird zur Tabelle", () => {
+  const table = jsonTable({ ok: true, result: { list: [{ item: { name: "X" }, price: 12.345, date: 1736164800, type: "buy" }, { item: { name: "Y" }, price: 3, date: 1736164800, type: "sell", extra: [1] }] } });
+  eq([table.columns, readTable(table, { currency: "EUR" }).deals.map(short)], [["item.name", "price", "date", "type", "extra"], [["2025-01-06", "purchase", "X", 1, 1235, "EUR"], ["2025-01-06", "sale", "Y", 1, 300, "EUR"]]]);
+});
+await test("Datei-Import: Einträge zählen wie eigene und kommen aus der Sicherung zurück", () => {
+  const deals = readTable(csv("Date;Item;Price", `2025-01-06 10:00;${AK};¥71.90`), { kind: "purchase", currency: "CNY" }, { rates: { CNY: { "2025-01-06": 7.19 } } }).deals;
+  const own = imported(deals);
+  const [e] = toEntries({}, {}, own);
+  eq([e.eur, e.place, e.source, isoToday(e.date)], [1000, "Skinport", "manual", "2025-01-06"]);
+  const file = (manual) => JSON.stringify({ app: "SkinLedger", type: "backup", format: 1, schema: 5, savedAt: new Date(1.7e12).toISOString(), look: {}, data: { manual } });
+  eq(parseBackup(file(own), 5).data.manual, own);
+  for (const change of [{ original: { cents: 1, currency: "yuan" } }, { original: { cents: 0, currency: "CNY" } }, { import: { id: 1 } }]) {
+    eq((() => { try { parseBackup(file([{ ...own[0], ...change }]), 5); return "geladen"; } catch (error) { return error instanceof BackupError; } })(), true);
+  }
 });
 await test("Verbleib: endgültige Gründe zuerst, bei mehreren möglichen nur vermutlich", () => {
   const piece = (time, kind) => ({ time: time * DAY, kind, sure: true });
@@ -1332,6 +1593,57 @@ await test("Steam-Preis: lesen, behalten, bremsen", async () => {
 });
 const KD = "★ Karambit | Doppler (Factory New)";
 const kd = (phase) => KD.replace("Doppler", `Doppler ${phase}`);
+await test("Wunschliste: erfüllt erst durch etwas Neues", () => {
+  const now = new Date(2026, 11, 20, 18).getTime();
+  const skin = (part) => ({ name: "A", owned: 0, buys: [], sales: [], got: [], ...part });
+  const old = { time: now - 9 * DAY, eur: 1000 };
+  const wish = makeWish("A", [skin({ buys: [old] })], now);
+  eq([wish.had, wish.start], [0, null]);
+  eq([fulfilled(wish, []), fulfilled(wish, [skin({ buys: [old] })])], [null, null]);
+  // Ein eigener Eintrag vom selben Tag trägt eine frühere Uhrzeit.
+  const today = { time: now - 17 * 36e5, eur: 2000 };
+  eq(fulfilled(wish, [skin({ buys: [old, today] })]), { buy: today });
+  // Ertauscht, und gekauft und gleich wieder verkauft.
+  eq(fulfilled(wish, [skin({ owned: 1, got: [{ time: now + DAY }] })]), { buy: null });
+  eq(fulfilled(wish, [skin({ buys: [{ time: now + DAY, eur: 5 }], sales: [{ time: now + 2 * DAY }] })])?.buy.eur, 5);
+  // Wer schon zwei hat oder den Wunsch behält, wird erst beim nächsten Stück gefragt.
+  const two = [skin({ owned: 2 })];
+  eq([fulfilled(makeWish("A", two, now), two), fulfilled(makeWish("A", two, now), [skin({ owned: 3 })])], [null, { buy: null }]);
+  const kept = keepWish(wish, [skin({ owned: 1, buys: [today] })]);
+  eq([fulfilled(kept, [skin({ owned: 1, buys: [today] })]), Boolean(fulfilled(kept, [skin({ owned: 2, buys: [today, { time: now + DAY, eur: 1 }] })]))], [null, true]);
+});
+await test("Wunschliste: erster Preis und Änderung", () => {
+  const list = [makeWish("A", []), { ...makeWish("B", []), start: 1000 }];
+  eq(withStart(list, () => null) === list, true);
+  const next = withStart(list, () => 800);
+  eq([next.map((wish) => wish.start), withStart(next, () => 700) === next], [[800, 1000], true]);
+  eq([changeSince(next[1], 800), changeSince(next[1], null), changeSince(list[0], 800)], [{ diff: -200, ratio: 800 / 1000 - 1 }, null, null]);
+  eq([findWish(next, "B").start, findWish(next, "C"), removeWish(next, "A").length], [1000, null, 1]);
+});
+await test("Wunschliste: Sicherung mit und ohne sie", () => {
+  const wish = { ...makeWish("A", []), start: 500, icon: "abc", color: null };
+  const back = (wishes) => parseBackup(packBackup({ ledger: {}, ...(wishes ? { wishes } : {}) }, {}, 5), 5).data.wishes;
+  eq([back([wish]), back([makeWish("A", [])]).length, back(null)], [[wish], 1, undefined]);
+  for (const bad of ["x", [null], [{ ...wish, name: 5 }], [{ ...wish, at: "x" }], [{ ...wish, start: 0 }], [{ ...wish, icon: {} }], [{ ...wish, had: null }]]) {
+    eq((() => { try { back(bad); return bad; } catch (e) { return e instanceof BackupError; } })(), true);
+  }
+  // Beim Laden einer Sicherung ginge auch eine Liste ohne Käufe verloren.
+  eq([hasData({ wishes: [wish] }), hasData({ wishes: [] })], [true, false]);
+});
+await test("Wunschliste: Bild aus dem Kopf der Marktseite", async () => {
+  const icon = "i0CoZ81Ui0m-9KwlBY1L_18";
+  const page = `<meta property="og:image" content="https://community.steamstatic.com/economy/image/${icon}"/>`;
+  let stopped = false;
+  const parts = [page.slice(0, 40), page.slice(40), "Rest"].map((text) => new TextEncoder().encode(text));
+  const endless = async (url, { signal }) => {
+    signal.addEventListener("abort", () => (stopped = true));
+    return new Response(new ReadableStream({ pull: (stream) => (parts.length ? stream.enqueue(parts.shift()) : stream.enqueue(new Uint8Array(9))) }));
+  };
+  eq([await loadItemImage("A | B", endless), stopped], [{ icon }, true]);
+  const answer = (body, status) => loadItemImage("A", async () => new Response(body, { status }));
+  eq([await answer("", 200), await answer("", 404), await answer("", 429), await loadItemImage("a\nb", endless), await loadItemImage("A", async () => { throw new Error("offline"); })],
+    [{ icon: null }, { icon: null }, null, null, null]);
+});
 await test("Doppler-Phasen: Nummer und Name", () => {
   eq([withPhase(KD, 415), withPhase(KD, 999), withPhase(KD, undefined), withPhase("AK-47 | Redline (Field-Tested)", 415)], [kd("Ruby"), KD, KD, "AK-47 | Redline (Field-Tested)"]);
   // Dieselbe Nummer heißt je Messer anders, dieselbe Phase hat je Messer eine andere Nummer.
@@ -1519,6 +1831,81 @@ await test("Eigene Einträge: Phase im Namen", () => {
   eq(bestNames(known, searcher("karambit ruby"), "karambit ruby"), [kd("Ruby")]);
   const mine = { name: kd("Ruby"), kind: "purchase", currency: "EUR", cents: 100, count: 1 };
   eq([sameDeal(mine, 9 * DAY, [deal("purchase", 9, "market")]), sameDeal(mine, 9 * DAY, [deal("purchase", 9, "market")], () => true)?.name], [null, KD]);
+});
+/** Kurs 100, ab Tag 10 dann 200, ab Tag 20 wieder 100. */
+const etfPrice = (day) => (day >= 10 && day < 20 ? 200 : 100);
+const at = (day) => new Date(day * DAY + 36e5);
+await test("ETF-Vergleich: Einzahlungen und Auszahlungen an ihrem Tag", () => {
+  // 100 € bei Kurs 100 sind 1 Anteil, 100 € bei Kurs 200 ein halber. Tag 12: 1,5 × 200 = 300 €.
+  // 200 € heraus verkaufen einen Anteil, der halbe übrige ist an Tag 20 noch 50 € wert.
+  const flows = [{ day: 0, cents: 10000 }, { day: 10, cents: 10000 }, { day: 15, cents: -20000 }];
+  eq(investedLike(flows, etfPrice, [5, 12, 16, 20]), [[10000, 0], [30000, 0], [10000, 0], [5000, 0]].map(([etf, extra]) => ({ etf, extra })));
+});
+await test("ETF-Vergleich: Bestand fällt nie unter null", () => {
+  // Aus 100 € wurden 200 €. Von 500 € Auszahlung fehlen dem ETF also 300 €. Die nächsten 50 € kaufen neu.
+  const flows = [{ day: 0, cents: 10000 }, { day: 12, cents: -50000 }, { day: 21, cents: 5000 }];
+  eq(investedLike(flows, etfPrice, [12, 21]), [{ etf: 0, extra: 30000 }, { etf: 5000, extra: 30000 }]);
+  eq(investedLike([{ day: 0, cents: -700 }], etfPrice, [0]), [{ etf: 0, extra: 700 }]);
+});
+await test("ETF-Vergleich: eigenes Geld wie bei den Ausgaben", () => {
+  const e = (source, kind, day, eur) => ({ source, kind, date: at(day), eur, cents: eur, currency: source === "csfloat" ? "USD" : "EUR" });
+  const entries = [e("market", "purchase", 3, 1000), e("market", "sale", 3, 400), e("shop", "purchase", 1, 235), e("shop", "refund", 5, 235), e("manual", "purchase", 5, 700),
+    e("csfloat", "purchase", 4, 900), e("csfloat", "sale", 6, 500), { ...e("market", "purchase", 2, 1), eur: null }];
+  const cash = [{ date: at(2), eur: 2000 }, { date: at(7), eur: -300 }, { date: null, eur: null }];
+  const flows = ownFlows(entries, cash);
+  eq(flows.map((f) => [f.day, f.cents]), [[1, 235], [2, 2000], [3, 600], [5, 465], [7, -300]]);
+  eq(flows.reduce((sum, f) => sum + f.cents, 0), analyze(entries, "all", at(8), cash).totalOwn);
+  // CSFloat-Konto: 2000 ein, 900 für einen Kauf, 500 aus einem Verkauf, 300 ausgezahlt.
+  const moves = floatMoves(entries, [{ time: 2 * DAY, cents: 2000 }, { time: 7 * DAY, cents: -300 }, { time: null, cents: 5 }]);
+  eq(balances(moves, [1, 2, 4, 6, 7]), [0, 2000, 1100, 1600, 1300]);
+  eq(balances([{ day: 1, cents: -5 }], [1]), [0]);
+});
+await test("ETF-Vergleich: Monatsenden, Abstand und Pause zwischen Abrufen", () => {
+  const day = (text) => Date.parse(text) / DAY;
+  eq(monthEnds(day("2023-12-20"), day("2024-02-10")).map((m) => [m.day - day("2023-12-31"), m.year, m.month]), [[0, 2023, 11], [31, 2024, 0], [41, 2024, 1]]);
+  eq(monthEnds(day("2024-02-10"), day("2024-02-10")).length, 1);
+  eq([verdict(11000, 10000), verdict(11200, 10000), verdict(8900, 10000), verdict(0, 0)], ["same", "skins", "etf", "same"]);
+  const now = 1e12;
+  eq([null, { tried: now - 23 * 36e5, d: [1] }, { tried: now - 24 * 36e5, d: [1] }, { tried: now - 36e5 }, { tried: now - 1000 }].map((saved) => isWorldDue(saved, now)), [true, false, true, true, false]);
+});
+const LANDS = ["USA", "JPN", "GBR", "CAN", "FRA", "DEU", "AUS", "CHE"];
+await test("Welt-ETF: Kurse, Währung, Gewichte und Dividenden", () => {
+  const all = (value) => Object.fromEntries(LANDS.map((code) => [code, value]));
+  const rate = (usd) => Object.fromEntries(["USD", "JPY", "GBP", "CAD", "AUD", "CHF"].map((c) => [c, c === "USD" ? usd : { "2013-01": 2, "2013-02": 2, "2013-03": 2 }]));
+  const dollars = { ...all({ "2013-01": 50, "2013-02": 50 }), USA: { "2013-01": 10, "2013-02": 20 } };
+  // Die USA sind 18,7 von 33,5. Verdoppeln sie sich, steigt das Depot um 55,82 %, dazu 2 % Dividende im Jahr.
+  const usd = { "2013-01": 1, "2013-02": 1, "2013-03": 0.5 };
+  // Im März fehlt die Weltbank. Die OECD-Kurse in Landeswährung sinken überall um 10 %. Die USA bringen das
+  // beim halben Dollarkurs verdoppelt in Euro: 2 × 0,9 × 2 = 3,6, die übrigen 14,8 von 33,5 stehen bei 0,9.
+  const world = buildWorld(dollars, all({ "2013-02": 100, "2013-03": 90 }), rate(usd));
+  const share = 18.7 / 33.5;
+  eq(world.d, ["2013-01-15", "2013-02-15", "2013-03-15"].map((t) => Date.parse(t) / DAY));
+  [100, 100 * (1 + share) * 1.02 ** (1 / 12), 100 * (3.6 * share + 0.9 * (1 - share)) * 1.02 ** (2 / 12)].forEach((wanted, i) => eq(Math.abs(world.c[i] - wanted) < 0.001, true));
+  // Ohne die OECD endet der Verlauf früher, fehlt ein Land ganz, gibt es keinen.
+  eq([buildWorld(dollars, {}, rate(usd)).d.length, buildWorld({ ...dollars, CHE: {} }, {}, rate(usd)).d.length], [2, 0]);
+});
+await test("Welt-ETF: Antworten lesen, Ausfälle verkraften", async () => {
+  eq(parseWorldBank([{}, [{ countryiso3code: "", country: { id: "USA" }, date: "2026M08", value: 5 }, { countryiso3code: "JPN", date: "2026M08", value: null }]]), { USA: { "2026-08": 5 } });
+  eq(parseTable("\ufeffX,REF_AREA,TIME_PERIOD,OBS_VALUE\r\na,USA,2026-11,224.05\r\na,USA,2026-12,", "REF_AREA"), { USA: { "2026-11": 224.05 } });
+  const months = Array.from({ length: 14 }, (_, i) => `${2013 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`);
+  const urls = [];
+  const fetchFn = (broken) => async (url) => {
+    urls.push(url);
+    if (url.includes(broken)) return json({}, 500);
+    if (url.includes("worldbank")) return json([{}, LANDS.flatMap((code) => months.map((m) => ({ countryiso3code: code, date: m.replace("-", "M"), value: 10 })))]);
+    if (url.includes("ecb")) return new Response(["CURRENCY,TIME_PERIOD,OBS_VALUE", ...["USD", "JPY", "GBP", "CAD", "AUD", "CHF"].flatMap((c) => [...months, "2014-03"].map((m) => `${c},${m},1`))].join("\n"));
+    return new Response(["REF_AREA,TIME_PERIOD,OBS_VALUE", ...LANDS.flatMap((code) => [`${code},2014-02,100`, `${code},2014-03,100`])].join("\n"));
+  };
+  const load = (broken) => loadWorld(fetchFn(broken), { retryMs: 0 });
+  eq((await load("nichts")).d.length, 15);
+  eq(urls[2].includes("startPeriod=2014-02"), true);
+  eq((await load("oecd")).d.length, 14);
+  // Der Verlauf mit der OECD bleibt dann stehen.
+  eq([keepWorld({ d: [1, 2] }, { d: [1] }), keepWorld({ d: [1] }, { d: [1, 2] }), keepWorld(null, { d: [1] }), keepWorld({ d: [1] }, null)].map((w) => w.d.length), [2, 2, 1, 1]);
+  const { error } = console;
+  console.error = () => {};
+  eq([await load("worldbank"), await load("ecb")], [null, null]);
+  console.error = error;
 });
 await test("Versionen: Programm überall gleich, Erweiterung nie neuer", () => eq([lock.version, lock.packages[""].version, compareVersions(manifest.version, program.version) <= 0], [program.version, program.version, true]));
 

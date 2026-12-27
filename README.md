@@ -16,7 +16,7 @@ Inventar und Skins haben oben eine Suche, die Schreibweise und Reihenfolge nicht
 
 Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig oder frei. Sie bleibt gespeichert, auch wenn die übrigen Daten gelöscht werden. Dort gibt es auch einen Weihnachtsmodus mit Schnee, Musik und Rot-Grün.
 
-**Sicherung**: „Sicherung speichern“ in den Einstellungen legt alle Daten samt Farbe in einer Datei ab, „Sicherung laden“ holt sie zurück, auf einem neuen PC auch gleich beim ersten Start. Eine Sicherung ersetzt alles, was vorher gespeichert war. Vorher prüft SkinLedger die ganze Datei, passt etwas nicht, bleiben die Daten unberührt. Der CSFloat-Key ist nie dabei und muss neu eingetragen werden. Die Datei ist nicht verschlüsselt und enthält alle Käufe und Verkäufe.
+**Sicherung**: „Sicherung speichern“ in den Einstellungen legt alle Daten samt Farbe in einer Datei ab, „Sicherung laden“ holt sie zurück, auf einem neuen PC auch gleich beim ersten Start. Eine Sicherung ersetzt alles, was vorher gespeichert war. Vorher prüft SkinLedger die ganze Datei, passt etwas nicht, bleiben die Daten unberührt. Ein CSFloat-Key ist nie dabei. Die Datei ist nicht verschlüsselt und enthält alle Käufe und Verkäufe.
 
 „Automatisch sichern“ legt jede Woche oder jeden Monat von selbst so eine Datei in einen Ordner deiner Wahl, `skinledger-automatisch-<Datum>_<Uhrzeit>.json`. Vorgegeben ist „Aus“. Geprüft wird beim Start, jede Stunde und nach dem Aktualisieren, gesichert nur mit vollständig geladenen Daten. Von den eigenen automatischen Dateien bleiben die letzten 8, andere Dateien rührt SkinLedger nicht an. Hat eine alte Sicherung in einem Teil deutlich mehr Einträge als die neue (über 20 %), bleibt sie zusätzlich liegen, falls Daten verloren gegangen sind. Fehlt der Ordner, etwa ein USB-Stick, versucht es SkinLedger jede Stunde wieder und meldet sich erst, wenn es doppelt so lange wie der Zeitraum nicht geklappt hat. Ordner und Zeitraum gelten nur für diesen PC und stehen nicht in der Sicherung. Wer den Ordner in eine Cloud legt, sollte wissen: Auch diese Dateien sind nicht verschlüsselt.
 
@@ -24,9 +24,15 @@ Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig 
 
 **Große Sprünge**: Auf Wunsch meldet SkinLedger von selbst, wenn ein Skin aus deinem Bestand innerhalb einer Woche um 10, 20 oder 30 % steigt oder fällt, ohne einzelnen Alarm.
 
+**Wunschliste**: Unter „Wünsche“ lassen sich Skins sammeln, die du noch nicht hast, mit heutigem günstigsten Angebot, Veränderung seit dem Hinzufügen und auf Wunsch einem Zielpreis. Der Zielpreis ist ein gewöhnlicher Preisalarm und steht auch in den Einstellungen. Ein Klick zeigt den Preisverlauf. Hast du den Skin später, sagt die Liste das und bietet an, ihn herunterzunehmen. Wünsche zählen in keiner Auswertung mit und sind in der Sicherung dabei.
+
 **Verkaufshilfe**: Bei einem Skin, den du noch hast, steht, was ein Verkauf heute nach Gebühren bringt, bei CSFloat und am Steam-Markt nebeneinander, und wo es mehr ist.
 
+**Hat es sich gelohnt?** Unten im Inventar steht, was dein eigenes Geld in Skins heute wert ist und was daraus geworden wäre, wenn es an denselben Tagen in einen Welt-ETF geflossen wäre, mit Verlauf.
+
 **Eigene Einträge**: Käufe und Verkäufe von anderen Seiten oder unter Freunden lassen sich unter „Ausgaben“ mit „Eintragen“ oder im Fenster eines Skins selbst eintragen, auch ändern und löschen. Das geht auch ohne Browser und schon beim ersten Start. Sie zählen überall mit wie eine eigene Quelle. Bei einem Doppler gehört die Phase in den Namen, zum Beispiel „★ Karambit | Doppler Ruby (Factory New)“, die Vorschläge nennen sie.
+
+**Datei einlesen**: Käufe und Verkäufe von anderen Marktplätzen lassen sich unter „Ausgaben“ aus einer CSV- oder JSON-Datei übernehmen. SkinLedger erkennt Spalten, Datum, Beträge und Währung, die Zuordnung lässt sich ändern. Vor dem Übernehmen zeigt eine Vorschau, was neu, schon vorhanden, übersprungen und fehlerhaft ist. Dieselbe Datei zählt nie doppelt, und ein ganzer Import lässt sich wieder entfernen.
 
 Der Datentest (`test.html`, im Browser hinter dem SkinLedger-Symbol) zeigt, was jede Quelle liefert, und prüft, ob der Inventarverlauf zum heutigen Inventar passt.
 
@@ -35,8 +41,8 @@ Der Datentest (`test.html`, im Browser hinter dem SkinLedger-Symbol) zeigt, was 
 1. Installer bauen (Node.js nötig): `npm install`, dann `npm run build`. Danach `dist/SkinLedger-Setup.exe` starten. Der Installer ist nicht signiert, Windows warnt deshalb womöglich davor.
 2. In Brave `brave://extensions` öffnen und oben rechts den Entwicklermodus einschalten.
 3. „Entpackte Erweiterung laden“ wählen und den Ordner angeben, den das Programm beim ersten Start nennt. Der Installer legt die Erweiterung dort mit ab, beim Entwickeln geht auch der Ordner `extension`. Eine ältere SkinLedger-Erweiterung vorher nicht entfernen, sonst sind ihre Daten weg.
-4. In Brave bei steamcommunity.com und store.steampowered.com angemeldet sein.
-5. SkinLedger öffnen. Unten links steht nach etwa 30 Sekunden „Browser verbunden“. Unter „Einstellungen“ den CSFloat-Key eintragen und „Aktualisieren“ wählen.
+4. In Brave bei steamcommunity.com, store.steampowered.com und, falls du es benutzt, csfloat.com angemeldet sein.
+5. SkinLedger öffnen. Unten links steht nach etwa 30 Sekunden „Browser verbunden“. „Aktualisieren“ wählen.
 
 ### Neue Version
 
@@ -58,18 +64,14 @@ Die Version des Programms steht in `package.json` und `package-lock.json`. Die E
 
 Die Installer liegen bei den Veröffentlichungen dieses Repos. Es muss öffentlich bleiben, sonst findet SkinLedger sie ohne Anmeldung nicht. Eingetragen ist es unter `publish` in `package.json`.
 
-1. Bei Änderungen an `background.js`, `reader.js`, `popup.js` oder den Dateien zum Laden der Quellen die Version in `extension/manifest.json` erhöhen. Alles committen.
-2. `npm run release -- 1.4.0` trägt die Version ein, lässt die Tests laufen, baut und veröffentlicht. Ohne Zahl gilt die Version aus `package.json`. Danach die neue Version committen.
+1. Bei Änderungen an `background.js`, `reader.js`, `popup.js` oder den Dateien zum Laden der Quellen die Version in `extension/manifest.json` erhöhen. Alles committen und pushen.
+2. `npm run release -- 1.4.0` trägt die Version ein, lässt die Tests laufen, baut, committet und pusht die neue Version und veröffentlicht sie. Ohne Zahl gilt die Version aus `package.json`.
 
-Hochgeladen wird in einen Entwurf, erst wenn alles da ist, wird er veröffentlicht. Geht vorher etwas schief, verschwindet der Entwurf wieder, und in `package.json` steht wieder die alte Version. Zum Schluss lädt das Skript die Dateien noch einmal und vergleicht die Prüfsummen.
+Hochgeladen wird in einen Entwurf, erst wenn alles da ist, wird er veröffentlicht. Geht vorher etwas schief, verschwindet der Entwurf wieder. Scheitern schon Tests oder Build, steht in `package.json` wieder die alte Version. Danach ist sie schon committet, dann reicht `git push` und `npm run release` ohne Zahl. Zum Schluss lädt das Skript die Dateien noch einmal und vergleicht die Prüfsummen.
 
-| Schalter | Wirkung |
-|---|---|
-| `--dry-run` | alles prüfen und bauen, nichts hochladen |
-| `--uncommitted` | auch mit Änderungen, die nicht committet sind |
-| `--new-token` | nur das Token neu eintragen |
+Der Tag zeigt immer auf den Commit, aus dem gebaut wurde. Deshalb bricht das Skript ab, wenn etwas nicht committet ist oder der Stand nicht dem auf GitHub entspricht. `npm run release -- --dry-run` prüft und baut nur, das geht auch mit offenen Änderungen.
 
-Beim ersten Mal fragt das Skript nach einem Token von GitHub: ein „Fine-grained token“ nur für `skinledger`, bei den Rechten „Contents“ auf „Read and write“. Windows speichert es verschlüsselt unter `%APPDATA%\skinledger-release`, stattdessen geht auch die Umgebungsvariable `SKINLEDGER_RELEASE_TOKEN`. Es gehört nie ins Programm, denn wer es hat, kann neue Versionen schicken.
+Angemeldet wird mit [GitHub CLI](https://cli.github.com), einmalig mit `gh auth login`. Ein eigenes Token braucht es nicht. Das Skript holt sich die Anmeldung nur in den Speicher, Tests und Build bekommen sie nicht.
 
 Der Build packt am Stück (`differentialPackage: false`), das spart rund 10 MB. Dafür lädt jedes Update die ganzen rund 100 MB. Dateien einer Veröffentlichung nicht austauschen, sondern eine neue Version machen.
 
@@ -81,14 +83,16 @@ Der Zugriff auf `login.steampowered.com` ist nötig, weil Steam abgelaufene Anme
 
 ## Wie Programm und Erweiterung zusammenarbeiten
 
-Nur im Browser gelten die Anmeldungen bei Steam, deshalb liest weiterhin die Erweiterung. Das Programm rechnet, zeigt an und speichert.
+Nur im Browser gelten die Anmeldungen bei Steam und CSFloat, deshalb liest weiterhin die Erweiterung. Das Programm rechnet, zeigt an und speichert.
 
 | Teil | Aufgabe |
 |---|---|
-| `app/main.js`, `app/link.js` | Fenster, verschlüsselter Key, Verbindung zur Erweiterung |
+| `app/main.js`, `app/link.js` | Fenster, verschlüsselter CSFloat-Key, falls es einen gibt, Verbindung zur Erweiterung |
 | `app/background.js` | Preise für die Alarme, Meldungen, Symbol neben der Uhr, Start mit Windows |
 | `app/backup.js` | Ordner und Dateien der automatischen Sicherung |
 | `app/steam-price.js` | Preis am Steam-Markt für die Verkaufshilfe |
+| `app/item-image.js` | Bilder für die Wunschliste |
+| `app/world-index.js` | Aktienkurse für den Vergleich mit einem Welt-ETF |
 | `app/update.js` | sucht, lädt und installiert neue Versionen |
 | `app/ui/` | Oberfläche. Was sie von `extension/lib`, Schriften und Farben braucht, kommt direkt von dort |
 | `app/ui/browser.js` | schickt der Erweiterung Aufträge |
@@ -105,21 +109,34 @@ Gespeichert wird unter `%APPDATA%\SkinLedger`, der CSFloat-Key von Windows versc
 |---|---|
 | Steam-Markt | `GET steamcommunity.com/market/actions?q=QueryMyHistory&qp=[start,anzahl]` mit Header `x-valve-request-type: queryAction` |
 | Steam-Kaufverlauf | `store.steampowered.com/account/history/`, ältere Einträge über `AjaxLoadMoreHistory` |
-| CSFloat | `GET csfloat.com/api/v1/me/trades` und `/me/transactions` mit API-Key |
+| CSFloat | `GET csfloat.com/api/v1/me/trades` und `/me/transactions` mit der Anmeldung im Browser oder, falls gespeichert, nur mit API-Key |
 | Preisverläufe | `GET csfloat.com/api/v1/history/<Artikel>/graph`, ohne Key. Eine Doppler-Phase mit `?paint_index=<Nummer>` |
 | Inventar | `GET steamcommunity.com/inventory/<SteamID>/730/2`, frisch getauschte Artikel unter `/16`. Float, Muster und Nummer der Lackierung stehen dort in `asset_properties`, Sticker und Anhänger in der Beschreibung |
 | Inventarverlauf | `GET steamcommunity.com/my/inventoryhistory/?app[]=730`, ältere Einträge mit `ajax=1` und `cursor[…]` |
 | Heutige Angebote | `GET csfloat.com/api/v1/listings/price-list`, niedrigstes Angebot je Artikel |
 | Angebote je Doppler-Phase | `GET csfloat.com/api/v1/listings/price-list/doppler`, niedrigstes Angebot je Artikel und `paint_index` |
 | Preis am Steam-Markt | `GET steamcommunity.com/market/priceoverview/?appid=730&currency=3&market_hash_name=<Artikel>`, ohne Anmeldung |
+| Bild eines Wunsches | `og:image` im Kopf von `steamcommunity.com/market/listings/730/<Artikel>`, ohne Anmeldung, einmal je Wunsch. Doppler mit Phase bekommen keins, Steam zeigt für alle Phasen dasselbe |
 | Wechselkurse | EZB-Referenzkurs USD/EUR von `data-api.ecb.europa.eu` |
+| Kurse anderer Währungen | Nur beim Einlesen einer Datei, ebenfalls von der EZB. Gesendet werden Währung und Zeitraum |
+| Aktienkurse je Land | Weltbank, Global Economic Monitor (CC BY 4.0): `GET api.worldbank.org/v2/country/<Länder>/indicator/DSTKMKTXD?source=15`. Für die letzten Monate OECD, Share prices: `GET sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_FINMARK,4.0/<Länder>.M.SHARE......`. Umgerechnet mit Monatskursen der EZB |
 
 Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` antwortet seit dem Umbau des Steam-Markts mit 404 (Stand Dezember 2026, ohne Anmeldung geprüft).
+
+## CSFloat ohne API-Key
+
+Wie bei Steam reicht die Anmeldung im Browser. Einen Key braucht nur, wer dort nicht angemeldet ist, eintragen lässt er sich in den Einstellungen unter „CSFloat“. Ist einer gespeichert, gilt nur er.
+
+- SkinLedger liest nur die zwei Adressen aus der Tabelle oben, mit Pausen und danach nur Neues. CSFloats [eigene Erweiterung](https://github.com/csfloat/extension) fragt die Trades genauso mit der Anmeldung ab. Zusätzliche Kopfzeilen oder Berechtigungen sind nicht nötig.
+- Die [Nutzungsbedingungen](https://csfloat.com/legal/terms-of-service) verbieten allgemein, Daten automatisch auszulesen. Ob das auch für die eigenen Käufe und Verkäufe gilt, ist nicht geklärt. Automatische Zugriffe, auch mit Key, sind laut CSFloat auf eigenes Risiko. Offiziell beschrieben ist nur der Weg mit Key.
+- Ohne Anmeldung überspringt SkinLedger CSFloat und sagt das unter „Ausgaben“. Ein Fehler ist es nur, wenn von dort schon Einträge da sind.
+- Zwei Konten werden nie vermischt. Ist im Browser ein anderes angemeldet als bisher, bleibt der alte Stand mit einem Hinweis stehen. „Käufe und Verkäufe neu laden“ wechselt zum neuen Konto. Ein anderer Key gilt sofort.
+- Nötig ist die Erweiterung ab Version 1.4.0. Mit einer älteren geht CSFloat nur mit Key, das Programm sagt es.
 
 ## Was wann geladen wird
 
 - Beim Öffnen gilt der gespeicherte Stand, auch ohne Browser. Geladen wird nur, was noch fehlt, sobald der Browser verbunden ist.
-- Ist der Stand älter als ein Tag, aktualisiert SkinLedger von selbst, sobald der Browser verbunden ist, und prüft das im offenen Programm jede Stunde. Es zählt der älteste Teil, CSFloat nur mit Key. Die Dauer steht in den Einstellungen, dort lässt es sich auch ausschalten. Nach jedem Versuch, auch einem gescheiterten, ist mindestens zwölf Stunden Pause (`auto-sync.js`). Das erste Laden startet immer der Klick auf „Aktualisieren“.
+- Ist der Stand älter als ein Tag, aktualisiert SkinLedger von selbst, sobald der Browser verbunden ist, und prüft das im offenen Programm jede Stunde. Es zählt der älteste Teil, CSFloat nur, wenn du dort angemeldet bist oder warst. Die Dauer steht in den Einstellungen, dort lässt es sich auch ausschalten. Nach jedem Versuch, auch einem gescheiterten, ist mindestens zwölf Stunden Pause (`auto-sync.js`). Das erste Laden startet immer der Klick auf „Aktualisieren“.
 - „Aktualisieren“ lädt Käufe und Verkäufe nur so weit zurück, bis Bekanntes kommt (`knownFrom` in `util.js`). Passt etwas nicht zusammen, etwa die Gesamtzahl, wird die Quelle ganz geladen, außerdem alle 30 Tage. „Käufe und Verkäufe neu laden“ in den Einstellungen erzwingt das.
 - Jede Quelle wird gespeichert, sobald sie fertig ist. Wer das Programm währenddessen schließt, macht dort weiter.
 - Ein Preisverlauf wird erneuert, wenn sich das günstigste Angebot seit dem letzten Laden merklich bewegt hat (5 %, ohne Bestand 15 %), spätestens nach 7 Tagen (ohne Bestand 30), und beim Öffnen des Skins. Die Angebote selbst kommen bei jedem Aktualisieren.
@@ -131,7 +148,7 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 ## Wie Preisalarme funktionieren
 
 - Verglichen wird das günstigste Angebot auf CSFloat, umgerechnet mit dem neuesten EZB-Kurs. Ein Verkauf bringt etwas weniger, davon gehen 2 % Gebühr ab.
-- Geprüft wird beim Start, jede Stunde und nach dem Aufwachen des Rechners, immer mit einem einzigen Abruf der ganzen Liste, bei einem Alarm auf eine Doppler-Phase mit einem zweiten für die Phasen. Ohne Alarm und ohne „Große Sprünge melden“ wird nichts abgerufen. Scheitert ein Abruf, bleibt der alte Stand und der nächste Versuch kommt nach 1, 2, 4 … Minuten, höchstens nach einer Stunde.
+- Geprüft wird beim Start, jede Stunde und nach dem Aufwachen des Rechners, immer mit einem einzigen Abruf der ganzen Liste, bei einem Alarm auf eine Doppler-Phase mit einem zweiten für die Phasen. Dieselbe Prüfung holt die Preise der Wunschliste. Wünsche ohne Zielpreis halten das Programm nach dem Schließen nicht im Hintergrund. Ohne Alarm, ohne „Große Sprünge melden“ und ohne Wünsche wird nichts abgerufen. Scheitert ein Abruf, bleibt der alte Stand und der nächste Versuch kommt nach 1, 2, 4 … Minuten, höchstens nach einer Stunde.
 - Jedes Erreichen wird einmal gemeldet. Danach zählt ein Alarm erst wieder, wenn der Preis 2 % hinter das Ziel zurückgegangen ist. Fehlt ein Artikel in der Liste, bleibt sein Alarm, wie er war.
 - Ein Alarm auf eine Doppler-Phase gilt nur für sie. Einer auf den Namen ohne Phase, wie es ihn vor Version 1.3.0 nur gab, gilt weiter für das günstigste Angebot aller Phasen, das steht auch dabei.
 - Solange es einen Alarm gibt oder große Sprünge gemeldet werden, versteckt Schließen das Fenster nur, SkinLedger bleibt neben der Uhr und startet mit Windows (`--hidden`, nur im installierten Programm). „Beenden“ steht im Menü des Symbols. Ohne beides oder mit ausgeschaltetem „Im Hintergrund weiterlaufen“ beendet Schließen das Programm, und der Eintrag im Autostart verschwindet.
@@ -164,7 +181,20 @@ Keine der Steam-Schnittstellen ist dokumentiert. Das ältere `market/myhistory` 
 - CSFloat: nur abgeschlossene Trades (`verified`). Verkäufe zählen mit dem Betrag, den CSFloat gutgeschrieben hat, also nach 2 % Gebühr. Fehlt die Gutschrift, werden die 2 % geschätzt. Strafen und Einzahlungsgebühren sind nicht enthalten.
 - Eigene Einträge: der eingetragene Gesamtbetrag. Ein Eintrag mit mehreren Stück ist ein Kauf, bei den Skins zählt jedes Stück einzeln mit seinem Anteil. Gespeichert sind sie getrennt von den geladenen Quellen (`manual`), deshalb ändert kein Aktualisieren und kein Neuladen etwas daran. In der Sicherung sind sie dabei, „Gespeicherte Daten … löschen“ löscht auch sie.
 - US-Dollar werden mit dem EZB-Kurs vom Tag des Geschäfts umgerechnet.
+- Eingelesene Dateien: Gebühren gehen vom Verkauf ab und kommen beim Kauf dazu. Andere Währungen werden beim Einlesen mit dem EZB-Kurs vom Tag des Geschäfts in Euro umgerechnet, der alte Betrag bleibt sichtbar. Offene und abgebrochene Geschäfte zählen nicht, Zeilen von Steam und CSFloat auch nicht, die lädt SkinLedger selbst.
 - Scheitert ein Abgleich, bleibt der letzte vollständige Stand der Quelle erhalten.
+
+## Welche Dateien SkinLedger einlesen kann
+
+Jede CSV mit Überschriften und mindestens Artikel, Datum und Betrag. Diese Antworten offizieller Schnittstellen erkennt SkinLedger als JSON ohne Zuordnung. Abrufen musst du sie selbst mit deinem eigenen Schlüssel, SkinLedger fragt nicht danach:
+
+| Marktplatz | Abruf | Dokumentation |
+| --- | --- | --- |
+| Skinport | `GET /v1/account/transactions` | [docs.skinport.com](https://docs.skinport.com/account/transactions) |
+| Waxpeer | `POST /v2/my-history` | [docs.waxpeer.com](https://docs.waxpeer.com/api/user/my-history-v2.md) |
+| DMarket | `GET /marketplace-api/v1/user-offers/closed` (Verkäufe) und `…/user-targets/closed` (nur Käufe über Kaufgebote) | [docs.dmarket.com](https://docs.dmarket.com/v1/swagger.html) |
+
+Mehrere Seiten einer Antwort dürfen als Liste in einer Datei stehen. Für andere Marktplätze wie BUFF163 oder SkinBaron nimmst du eine eigene Tabelle als CSV.
 
 ## Wie Preise und Ergebnisse entstehen
 
@@ -188,6 +218,18 @@ Bei Steam heißen alle Phasen gleich, ein Ruby wie eine Phase 1. SkinLedger schr
 - **Unbekannt** bleibt sie, wenn nichts darauf hindeutet, etwa bei früher Verkauftem oder einer Nummer, die SkinLedger nicht kennt. Dann gilt wie bisher der Preis für alle Phasen zusammen, mit Hinweis. Ebenso, wenn es für eine Phase keinen Preis gibt.
 - Jedes Stück zählt genau einmal, unter seiner Phase oder unter dem Namen ohne Phase. Bei sehr vielen Dopplern desselben Messers kann an einzelnen früheren Tagen ein Stück zu viel stehen. Der heutige Bestand stimmt immer.
 - Nötig ist die Erweiterung ab Version 1.3.0. Mit einer älteren gilt der Preis für alle Phasen zusammen. Nach dem Wechsel lädt „Aktualisieren“ die Käufe einmal neu, bei denen die Phase fehlt.
+
+## Wie der Vergleich mit einem Welt-ETF rechnet
+
+`worth.js` nimmt das eigene Geld aus „Was gezählt wird“, jeden Betrag an seinem Tag, und legt es rechnerisch in einen ETF. Verkäufe, Erstattungen und Auszahlungen verkaufen dort Anteile.
+
+- **Auf der Seite der Skins** steht das Inventar mit heutigen Preisen samt Lagereinheiten und Angebotenem, dazu das Guthaben bei CSFloat aus Einzahlungen, Auszahlungen, Käufen und Verkäufen. Drops zählen mit.
+- **Steam-Guthaben** zählt nicht: Ein Verkauf am Steam-Markt gilt an diesem Tag als zurückbekommenes Geld, auch wenn es bei Steam bleibt.
+- **Schlüssel, geöffnete Kisten und Pässe** zählen als Ausgabe, auch wenn nichts davon übrig ist.
+- **Mehr herausgeholt als der ETF wert war:** Der ETF fällt auf null, nie darunter. Was er nicht hergegeben hätte, zählt auf der Seite der Skins dazu.
+- **Der ETF ist nachgebildet**, denn für echte Kurse fand sich keine Quelle, die den Abruf ohne Vertrag erlaubt. `world-index.js` nimmt Aktienkurse aus den USA, Japan, Großbritannien, Kanada, Frankreich, Deutschland, Australien und der Schweiz, gewichtet nach dem Börsenwert Ende 2012 und seitdem gehalten, in Euro. Für Dividenden nach Kosten sind 2 % im Jahr angenommen. Gegen die Rendite aller Industrieländer geprüft, lag das Ergebnis bis August 2026 je nach Startmonat zwischen 8 % darunter und 3 % darüber. Unter 10 % Abstand heißt es deshalb „ungefähr dasselbe“.
+- Die Kurse sind Monatswerte. Geladen werden sie erst, wenn der Vergleich zu sehen ist, höchstens einmal am Tag und für alle gleich, ohne eigene Daten. Ohne Netz gilt der letzte Stand, sein Monat steht unter „Was mitzählt“. In der Sicherung sind sie nicht.
+- Was ein Verkauf heute kosten würde, auch an Steuern, ist auf keiner Seite abgezogen. Preise von CSFloat reichen höchstens bis 2020 zurück, davor ist die Linie der Skins nur grob.
 
 ## Wie das Inventar von früher entsteht
 
@@ -224,3 +266,7 @@ Steam nennt nur Zu- und Abgänge, keine früheren Bestände. SkinLedger rechnet 
 ## Schrift
 
 Barlow von The Barlow Project Authors, SIL Open Font License 1.1, siehe `extension/fonts/OFL.txt`.
+
+## Musik
+
+Im Weihnachtsmodus spielt „Stille Nacht“ (Melodie: Franz Xaver Gruber, 1818, gemeinfrei). Satz und Klang stammen aus diesem Projekt, fremde Aufnahmen oder Klänge sind nicht enthalten. `node scripts/winter-music.js` erzeugt `app/ui/winter-music.mp3` neu und braucht dafür `ffmpeg`.

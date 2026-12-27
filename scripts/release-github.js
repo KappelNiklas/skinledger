@@ -55,6 +55,16 @@ export function connect({ token, repo, hosts = GITHUB, signal }) {
     }
   }
 
+  /** Die Nummer des Commits hinter einem Branch, `tags/…` oder einer Nummer. null, wenn es ihn nicht gibt. */
+  async function commit(ref) {
+    try {
+      return (await call("GET", `/commits/${ref}`)).sha;
+    } catch (error) {
+      if (error.status === 404 || error.status === 422) return null;
+      throw error;
+    }
+  }
+
   /** Mit node:http statt fetch: Nur so gehen feste Länge und Fortschritt zusammen. */
   function upload(release, name, content, progress) {
     const url = new URL(release.upload_url.replace(/\{.*$/, ""));
@@ -103,9 +113,10 @@ export function connect({ token, repo, hosts = GITHUB, signal }) {
   return {
     repository: () => call("GET", ""),
     releases,
+    commit,
     release: (id) => call("GET", `/releases/${id}`, null, { finish: true }),
     latest: () => call("GET", "/releases/latest"),
-    createDraft: (version) => call("POST", "/releases", { tag_name: `v${version}`, name: `SkinLedger ${version}`, draft: true }, { finish: true }),
+    createDraft: (version, commit) => call("POST", "/releases", { tag_name: `v${version}`, target_commitish: commit, name: `SkinLedger ${version}`, draft: true }, { finish: true }),
     publish: (id) => call("PATCH", `/releases/${id}`, { draft: false, prerelease: false, make_latest: "true" }, { finish: true }),
     remove: (id) => call("DELETE", `/releases/${id}`, null, { finish: true }),
     removeAsset: (id) => call("DELETE", `/releases/assets/${id}`),

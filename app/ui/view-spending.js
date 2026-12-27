@@ -61,11 +61,12 @@ function renderFigures(a) {
   const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
   const moves = [count(a.deposits, "Einzahlung", "Einzahlungen"), ...(a.withdrawals ? [`abzüglich ${count(a.withdrawals, "Auszahlung", "Auszahlungen")}`] : [])].join(" ");
   const known = Boolean(state.ledger.csfloat?.cash);
+  const note = state.ledger.csfloat?.note;
   const plus = (id) => (a.earned[id] > a.spent[id] ? `Deine Verkäufe brachten nach Gebühren ${eur(a.earned[id])}, mehr als die Käufe kosteten.` : "");
   const sources = shownSources();
   const how = {
     market: plus("market"), manual: plus("manual"),
-    csfloat: known ? `${moves}, ohne Einzahlungsgebühren.` : "Einzahlungen noch nicht geladen, sie fehlen in der Summe.",
+    csfloat: known ? `${moves}, ohne Einzahlungsgebühren.` : note ? `${note} Benutzt du CSFloat nicht, musst du nichts tun.` : "Einzahlungen noch nicht geladen, sie fehlen in der Summe.",
   };
   const scale = Math.max(1, ...sources.map((s) => a.spent[s.id]));
   $("origin").replaceChildren(...sources.map((s) => sourceRow(a, s, scale, s.id !== "csfloat" || known, how[s.id])));
@@ -135,7 +136,11 @@ const itemOf = (e) => (e.source === "shop" ? shopItem(e.name) : { name: e.name, 
 const amountText = (e) => (e.kind === "purchase" ? "" : "+") + eur(e.eur);
 /** Woher ein Eintrag stammt. Eingetragene Orte können lang sein. */
 const origin = (e) => [swatch(e.source), el("span", { className: "place", title: placeOf(e), textContent: placeOf(e) })];
-const originalAmount = (e) => (e.currency === "EUR" ? [] : [el("small", { textContent: money(e.cents, e.currency) })]);
+/** Betrag in der Währung des Geschäfts. Beim Datei-Import steht er in `original`. */
+function originalAmount(e) {
+  const { cents, currency } = e.original ?? e;
+  return currency === "EUR" ? [] : [el("small", { textContent: money(cents, currency) })];
+}
 
 function entryImage(e, size) {
   const { name } = itemOf(e);

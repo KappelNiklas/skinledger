@@ -1,4 +1,4 @@
-import { SOURCES, forgetMarks, manualTime, ratesMissing, singlePieces, toCash, toEntries } from "./lib/ledger.js";
+import { SOURCES, forgetMarks, manualTime, ratesMissing, singlePieces, toCash, toEntries, withoutLogin } from "./lib/ledger.js";
 import { buildSeries, converter, isCheap, isFresh, isStale, today } from "./lib/prices.js";
 import { lacksPhase, marketName } from "./lib/phases.js";
 import { guessPhases, namePhases } from "./lib/own-phases.js";
@@ -8,7 +8,7 @@ import { buildPast } from "./lib/stock.js";
 import { SourceError, pool } from "./lib/util.js";
 import { $, el, num, showTooltip } from "./lib/ui.js";
 import { NO_BROWSER, browserReady, browserStatus, clearBrowser, installState, loadPrice, onBrowserStatus, openExtensionPage, savedInBrowser, syncHistory, syncInventory, syncRates, syncSource, taskFor } from "./browser.js";
-import { CHECK_EVERY_MS, DEFAULT_DAYS, isDue } from "./auto-sync.js";
+import { CHECK_EVERY_MS, DEFAULT_DAYS, isDue, wantedParts } from "./auto-sync.js";
 import { initBackup } from "./backup.js";
 import { backupIfDue, initAutoBackup } from "./backup-auto.js";
 import { copyFolder, initGuide, showFolder } from "./guide.js";
@@ -17,19 +17,27 @@ import { initSpending, renderSpending } from "./view-spending.js";
 import { initAccentPicker } from "./theme.js";
 import { initChristmas, restChristmas } from "./christmas.js";
 import { initUpdate } from "./update.js";
-import { initAlerts } from "./view-alerts.js";
+import { checkedOffer, initAlerts } from "./view-alerts.js";
 import { initCrafts, renderCrafts } from "./view-crafts.js";
 import { initEntry } from "./view-entry.js";
+import { initImport } from "./view-import.js";
 import { initReview, renderReview } from "./view-review.js";
-import { initSkins, openByName, refreshDetail, renderInventory, renderSkins } from "./view-skins.js";
+import { initSkins, openByName, refreshDetail, renderInventory, renderSkins, shownSkin } from "./view-skins.js";
+import { initWishes, renderWishes, takePrices } from "./view-wishes.js";
+import { initWorth } from "./view-worth.js";
 
 const PRICE_KEY = "float:";
 const SCHEMA = 5;
 /** Gesetzt, wenn die alten Daten im Browser noch gelöscht werden müssen, siehe `wipe`. */
 const CLEAR_KEY = "clearBrowser";
+const OLD_FOR_LOGIN = "Die Erweiterung in deinem Browser ist zu alt, um CSFloat ohne Key zu lesen. Was zu tun ist, steht oben unter „Alte Erweiterung“.";
+/** Meldung bis Version 1.4.0. Seitdem geht es auch ohne Key. */
+const KEY_MISSING = "Kein API-Key eingetragen.";
 /** CSFloat begrenzt die Abrufe pro Tag, nicht pro Sekunde. Pausen dazwischen würden nichts sparen. */
 const PRICES_AT_ONCE = 6;
 const RENDER_EVERY_MS = 4000;
+/** Weiter zurück reichen die Preisverläufe von CSFloat nicht. */
+const RATES_SINCE = Date.UTC(2020, 0, 1);
 
 const state = {
   ledger: {}, rates: {}, ratesError: null, inventory: null, history: null, priceError: null, blocked: [], outdated: false, task: null, offline: false, guide: false, mode: "spent", entriesView: "list",
@@ -38,6 +46,8 @@ const state = {
   entries: [], cash: [], skins: [], crafts: [],
   // Selbst eingetragene Käufe und Verkäufe, siehe manual.js. Kein Teil von `ledger`: Laden ändert sie nie.
   manual: [],
+  // Wunschliste, siehe wishes.js. Sie zählt nirgends mit, nur ihre Preise stehen in `prices`.
+  wishes: [],
   // Inventar samt Lagereinheiten und Angeboten am Markt, siehe allItems. null, solange es fehlt.
   items: null,
   // Frühere Bestände, siehe buildPast. null, solange der Inventarverlauf fehlt.
@@ -46,13 +56,15 @@ const state = {
   looks: {},
   // Ob die Erweiterung Preise je Doppler-Phase laden kann. Wird beim Verbinden geklärt.
   phases: true,
+  // Ob sie CSFloat ohne Key lesen kann, ebenso.
+  floatLogin: true,
   hasHistory: (name) => Boolean(state.rawPrices[historyName(name)]),
   /** Günstigstes Angebot in Euro-Cent oder null, auch für Aufgeklebtes. */
   offerEur: (name) => (toEur && offerOf(name) > 0 ? toEur(offerOf(name), today()) : null),
   // Nach wie vielen Tagen von selbst aktualisiert wird und wann es zuletzt versucht wurde.
   autoSync: DEFAULT_DAYS, triedAt: null,
 };
-const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: renderSkins, kisten: renderCrafts, rueckblick: renderReview };
+const VIEWS = { ausgaben: renderSpending, inventar: renderInventory, skins: renderSkins, kisten: renderCrafts, rueckblick: renderReview, wunschliste: renderWishes };
 const activeView = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "ausgaben");
 let syncing = false;
 /** Was beim Verbinden mit dem Browser als Erstes zu klären ist, siehe `greet`. */
@@ -123,7 +135,8 @@ function renderFrame() {
   const hasData = state.entries.length > 0 || Boolean(state.inventory?.items?.length);
   const active = activeView();
   const { connected } = browserStatus();
-  const guide = !hasData || state.guide;
+  // Die Wunschliste geht auch ohne Browser und ohne eigene Daten.
+  const guide = state.guide || (!hasData && active !== "wunschliste");
   $("setup").hidden = !guide || connected;
   $("empty").hidden = !guide || !connected;
   for (const id of Object.keys(VIEWS)) $(`view-${id}`).hidden = guide || id !== active;
@@ -155,11 +168,13 @@ function rebuild() {
   state.crafts = traceCrafts(history, state.skins, state.entries);
   toEur = converter(state.rates);
   state.prices = {};
-  for (const name of new Set([...state.skins.map((s) => s.name), ...(state.past?.looks.keys() ?? [])])) updateSeries(name);
+  for (const name of new Set([...state.skins.map((s) => s.name), ...(state.past?.looks.keys() ?? []), ...state.wishes.map((wish) => wish.name)])) updateSeries(name);
   render();
 }
 
-const offerOf = (name) => state.inventory?.floatPrices?.[name];
+const syncedOffer = (name) => state.inventory?.floatPrices?.[name];
+/** Was nie im Bestand war, hat nur das Angebot der letzten Prüfung. */
+const offerOf = (name) => syncedOffer(name) ?? checkedOffer(name);
 
 /** Unter diesem Namen wird der Verlauf geladen. Eine ältere Erweiterung kennt nur alle Phasen eines Dopplers zusammen. */
 const historyName = (name) => (state.phases ? name : marketName(name));
@@ -197,6 +212,15 @@ const hasFreshPrice = (name) => Boolean(state.rawPrices[name]) && isFresh(state.
 /** Wer einen Skin öffnet, sieht einen aktuellen Verlauf, auch wenn der eigentlich noch reichen würde. */
 async function refreshPrice(skin) {
   const name = historyName(skin);
+  // Kurse kommen sonst erst mit dem ersten Aktualisieren.
+  if (!toEur) {
+    const rates = await native.rates(RATES_SINCE);
+    if (rates) {
+      state.rates = { ...rates, ...state.rates };
+      toEur = converter(state.rates);
+      await store.set({ rates: state.rates });
+    }
+  }
   // Berechnet sind nur eigene Artikel. Ein Alarm kann auch zu einem anderen führen.
   if (!state.prices[skin]) {
     updateSeries(skin);
@@ -295,9 +319,9 @@ async function sync() {
   document.body.classList.add("stale");
   const names = Object.fromEntries([...SOURCES.map((s) => [s.id, s.name]), ["history", "Inventarverlauf"], ["inventory", "Inventar"]]);
   const lines = Object.fromEntries(Object.entries(names).map(([id, name]) => [id, el("li", { className: "busy", textContent: `${name}: lädt …` })]));
-  const done = (id, ok) => {
-    lines[id].className = ok ? "ok" : "bad";
-    lines[id].textContent = `${names[id]}: ${ok ? "fertig" : "nicht vollständig"}`;
+  const done = (id, ok, skipped) => {
+    lines[id].className = skipped ? "busy" : ok ? "ok" : "bad";
+    lines[id].textContent = `${names[id]}: ${skipped ? "übersprungen, nicht angemeldet" : ok ? "fertig" : "nicht vollständig"}`;
   };
   $("source-status").replaceChildren(...Object.values(lines));
   $("source-status").hidden = false;
@@ -311,9 +335,10 @@ async function sync() {
       const onProgress = (n, total) => {
         lines[id].textContent = `${names[id]}: ${num(n)}${total === null ? "" : ` von ${num(total)}`} Einträge geladen …`;
       };
-      state.ledger[id] = await syncSource(id, state.ledger[id], { key, onProgress });
+      const unable = id === "csfloat" && !key && !state.floatLogin;
+      state.ledger[id] = unable ? withoutLogin(state.ledger[id], OLD_FOR_LOGIN) : await syncSource(id, state.ledger[id], { key, onProgress });
       await store.set({ ledger: state.ledger });
-      done(id, !state.ledger[id].error);
+      done(id, !state.ledger[id].error, state.ledger[id].note);
     }));
     const started = Date.now();
     state.history = await syncHistory(state.history, {
@@ -366,7 +391,7 @@ async function saveManual(list) {
 async function completeManual() {
   if (syncing) return;
   const since = ratesMissing(state.manual, state.rates);
-  const names = [...new Set(state.manual.flatMap((e) => [e.name, marketName(e.name)]))].filter((name) => !offerOf(name));
+  const names = [...new Set(state.manual.flatMap((e) => [e.name, marketName(e.name)]))].filter((name) => !syncedOffer(name));
   const [rates, offers] = await Promise.all([since === null ? null : native.rates(since), names.length ? native.offers(names) : null]);
   if (syncing) return;
   const found = Object.keys(offers?.offers ?? {}).length > 0;
@@ -384,6 +409,13 @@ async function completeManual() {
   if (browserStatus().connected && !browserStatus().tooOld) await loadPrices({ onlyMissing: true });
 }
 
+/** Nach jeder Prüfung der Preise und jeder Änderung der Wunschliste. */
+function showWishes() {
+  state.wishes.forEach((wish) => updateSeries(wish.name));
+  if (activeView() === "wunschliste") render();
+  refreshDetail();
+}
+
 /** Ob jetzt von selbst aktualisiert werden soll. Das erste Laden bleibt dem Klick überlassen. */
 async function isOld() {
   const key = await native.readKey();
@@ -391,9 +423,7 @@ async function isOld() {
   const hasData = hasEntries(state.ledger) || state.inventory?.items?.length;
   // Nach dem Aufwachen fehlt oft noch das Netz. Der Versuch würde scheitern und den nächsten verzögern.
   if (syncing || !connected || tooOld || state.outdated || !hasData || !navigator.onLine) return false;
-  // Ohne Key kann CSFloat nie aktuell werden und zählt deshalb nicht mit.
-  const parts = [...SOURCES.filter(({ id }) => id !== "csfloat" || key).map(({ id }) => state.ledger[id]), state.history, state.inventory];
-  return isDue({ now: Date.now(), days: state.autoSync, synced: parts.map((part) => part?.syncedAt), tried: state.triedAt });
+  return isDue({ now: Date.now(), days: state.autoSync, synced: wantedParts(state, SOURCES, key).map((part) => part?.syncedAt), tried: state.triedAt });
 }
 
 async function syncIfOld() {
@@ -417,6 +447,7 @@ addEventListener("resize", () => {
 
 $("open-settings").addEventListener("click", async () => {
   $("key").value = await native.readKey();
+  $("key-access").open = Boolean($("key").value);
   $("settings").returnValue = "";
   $("settings").showModal();
 });
@@ -520,8 +551,11 @@ async function start() {
   initSkins(state, refreshPrice);
   initCrafts(state);
   initReview(state);
+  initWorth(state, saved.world);
   initEntry(state, saveManual);
-  Object.assign(state, { ledger: saved.ledger ?? {}, manual: saved.manual ?? [], rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
+  initImport(state, saveManual);
+  Object.assign(state, { ledger: saved.ledger ?? {}, manual: saved.manual ?? [], wishes: saved.wishes ?? [], rates: saved.rates ?? {}, inventory: saved.inventory ?? null, history: saved.history ?? null, mode: saved.mode ?? "spent", entriesView: saved.entriesView ?? "list" });
+  if (state.ledger.csfloat?.error === KEY_MISSING) state.ledger.csfloat.error = null;
   for (const [key, raw] of Object.entries(saved)) {
     if (key.startsWith(PRICE_KEY)) state.rawPrices[key.slice(PRICE_KEY.length)] = raw;
   }
@@ -529,7 +563,8 @@ async function start() {
   await store.remove(...Object.keys(saved).filter((key) => key.startsWith("price:") || key === "stock"));
   Object.assign(state, { autoSync: saved.autoSync ?? DEFAULT_DAYS, triedAt: saved.triedAt ?? null });
   $("auto-sync").value = state.autoSync;
-  initAlerts(state, saved.alerts, { openSkin: openByName, onChange: render, onHidden: restChristmas });
+  initWishes(state, { openSkin: openByName, onChange: showWishes, getName: shownSkin });
+  initAlerts(state, saved.alerts, { openSkin: openByName, onChange: render, onPrices: takePrices, onHidden: restChristmas });
   rebuild();
   watchBrowser();
   setInterval(syncIfOld, CHECK_EVERY_MS);

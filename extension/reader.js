@@ -1,6 +1,6 @@
 /**
  * Unsichtbare Seite, offen solange das Programm läuft. Sie führt dessen Aufträge aus: Nur hier im
- * Browser gelten die Anmeldungen bei Steam. Gespeichert wird hier nichts, das macht das Programm.
+ * Browser gelten die Anmeldungen bei Steam und CSFloat. Gespeichert wird hier nichts, das macht das Programm.
  */
 import { ADDRESS, BRIDGE } from "./lib/bridge.js";
 import { backgroundTask } from "./lib/background-task.js";
