@@ -9,6 +9,9 @@ import { syncHistory, syncInventory, syncRates, syncSource } from "./lib/ledger.
 import { loadPrice } from "./lib/prices.js";
 import { SourceError } from "./lib/util.js";
 
+/** So lange darf das Programm brauchen, um eine Seite anzunehmen. Eines vor 1.5.0 antwortet nie. */
+const TAKE_MS = 5000;
+
 /** Mehr kann das Programm nicht verlangen. Alles davon liest nur. */
 const CALLS = {
   syncSource, syncHistory, syncInventory, syncRates, loadPrice,
@@ -49,11 +52,27 @@ const opened = new Promise((resolve) => {
     window.close();
   });
 });
-socket.addEventListener("message", (event) => run(JSON.parse(event.data)));
+const waiting = new Map();
+socket.addEventListener("message", (event) => {
+  const message = JSON.parse(event.data);
+  if (message.taken) waiting.get(message.taken)?.(message.problem);
+  else run(message);
+});
+
+/** Schickt Einträge einer Webseite ans Programm: null, wenn sie dort zu sehen sind, sonst der Grund. */
+function sendPage(page) {
+  const id = crypto.randomUUID();
+  return new Promise((resolve) => {
+    waiting.set(id, resolve);
+    setTimeout(resolve, TAKE_MS, "silent");
+    send({ id, page });
+  }).finally(() => waiting.delete(id));
+}
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message.to !== "reader") return;
-  opened.then((online) => {
+  opened.then(async (online) => {
+    if (message.page) return reply({ problem: online ? await sendPage(message.page) : "offline" });
     if (online && message.show) send({ show: true });
     reply(online);
   });

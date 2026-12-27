@@ -36,10 +36,19 @@ import { balances, floatMoves, investedLike, isWorldDue, keepWorld, monthEnds, o
 import { DEFAULT_DAYS, isDue, wantedParts } from "../app/ui/auto-sync.js";
 import { decode, jsonTable, parseCsv, readFile } from "../app/ui/import-file.js";
 import { formatOf, splitCents } from "../app/ui/import-formats.js";
-import { convertTable, dayFirstOf, decimalOf, finish, guess, openFields, parseWhen } from "../app/ui/import-rows.js";
+import { convertTable, decimalOf, finish, guess, openFields } from "../app/ui/import-rows.js";
+import { dayFirstOf, parseWhen } from "../extension/lib/import-values.js";
 import { importsOf, planImport, removeImport, toManual } from "../app/ui/import-plan.js";
+import { readEntries } from "../app/ui/page-entries.js";
+import { capturePage } from "../extension/lib/page-capture.js";
+import { readItem, writeItem } from "../extension/lib/page-item.js";
+import { readPage } from "../extension/lib/page-rows.js";
+import { findWhen } from "../extension/lib/page-when.js";
+import { SITES, isLoaded, siteOf } from "../extension/lib/sites.js";
+import * as pages from "./pages.js";
 import { ecbRates } from "../app/ecb-rates.js";
-import { bestNames, checkEntry, isoToday, nameFinder, placesOf, putEntry, sameDeal } from "../app/ui/manual.js";
+import { bestNames, checkEntry, isoToday, nameFinder, putEntry, sameDeal } from "../app/ui/manual.js";
+import { placesOf } from "../app/ui/places.js";
 import { compareVersions, extensionTask } from "../app/ui/extension-version.js";
 import { describeUpdate } from "../app/ui/update-text.js";
 import manifest from "../extension/manifest.json" with { type: "json" };
@@ -821,7 +830,7 @@ await test("Eigene Einträge: Namen finden und vorschlagen", () => {
   eq(["ak-47 redline (field-tested)", "karambit | doppler (factory new)", names[4], "sticker foo holo", "AK-47 | Redlin", ""].map(find), [names[1], names[0], names[4], null, null, null]);
   const best = (query, own) => bestNames(names, searcher(query), query, own, 3);
   eq([best("ak47 redline"), best("redline ft", new Set([names[2]]))], [[names[1], names[3], names[2]], [names[2], names[1]]]);
-  eq(placesOf([mine("2025-01-05", "sale", 1, AK, { place: "Freund" }), mine("2025-01-06", "sale", 1, AK, { place: "" }), mine("2025-01-07", "sale", 1, AK, { place: "SkinBaron" })]).slice(0, 4), ["SkinBaron", "Freund", "Skinport", "Buff163"]);
+  eq(placesOf([mine("2025-01-05", "sale", 1, AK, { place: "Freund" }), mine("2025-01-06", "sale", 1, AK, { place: "" }), mine("2025-01-07", "sale", 1, AK, { place: "SkinBaron" })]).slice(0, 4), ["SkinBaron", "Freund", "Skinport", "BUFF163"]);
 });
 await test("Eigene Einträge: doppelt Eingetragenes erkennen, ändern an derselben Stelle", () => {
   const loaded = toEntries({ csfloat: { entries: [entry(2025, 1, 6, "purchase", 1000, "USD", AK)] } }, {}, [mine("2025-02-01", "purchase", 3000, AK, { count: 3 })]);
@@ -971,6 +980,115 @@ await test("Datei-Import: Waxpeer und DMarket aus ihren Schnittstellen", () => {
   const dm = [{ Trades: [d({ OfferClosedAt: "1736164800", Fee: { Amount: usd(0.1) } }), d({ OfferClosedAt: "1736164800", Fee: {} })] }, { Trades: [d({ ClosedAt: "1736164800" }), d({ ClosedAt: "1736164800", Status: "reverted" }), d({ ClosedAt: "1736164800", Amount: "2" })] }];
   const sold = formatOf(dm).read(dm);
   eq([sold.deals.map((x) => [x.kind, x.cents, x.day]), sold.dropped.map((x) => [x.line, x.bad])], [[["sale", 490, "2025-01-06"], ["purchase", 500, "2025-01-06"]], [[2, true], [4, false], [5, true]]]);
+});
+// ---------- Diese Seite übernehmen
+
+const PAGE_NOW = new Date(2026, 11, 27, 15).getTime();
+/** Legt eine nachgebaute Seite kurz in diese hier und liest sie wie im Browser. */
+function readSample({ path, title, html }, host = "skins.example") {
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  document.body.append(box);
+  const page = capturePage();
+  box.remove();
+  return { ...readPage({ ...page, host, path, title, now: PAGE_NOW }) };
+}
+const brief = (read) => read.problem ?? read.entries.map((e) => [e.name, e.date, e.amounts.join(" / "), e.kind, e.status]);
+const REDLINE = "AK-47 | Redline (Field-Tested)";
+const ASIIMOV = "AWP | Asiimov (Field-Tested)";
+/** Der ganze Weg bis zu den Geschäften, wie ihn die Vorschau geht. */
+function pageDeals(read, change = {}, host = "skins.example") {
+  const { table, map } = readEntries({ host, ...read });
+  return finish(convertTable(table, { ...map, ...change }), { today: TODAY });
+}
+
+await test("Seite übernehmen: Tabelle, Karten, verschachtelte div, Raster und Bestellungen", () => {
+  eq(brief(readSample(pages.table)), [[REDLINE, "2026-12-24 18:30:00", "$12.50", "Kauf", "Abgeschlossen"], ["StatTrak™ M4A1-S | Hyper Beast (Minimal Wear)", "2026-12-20 09:05:00", "$1,034.99", "Kauf", "Abgeschlossen"],
+    ["Kilowatt Case", "2026-12-19 23:00:00", "$0.80", "Kauf", "Abgebrochen"], ["AWP | Asiimov (Battle-Scarred)", "2026-12-18 23:00:00", "$70.00", "Kauf", "Offen"]]);
+  eq(brief(readSample(pages.cards)), [[REDLINE, "2026-12-24 14:05:00", "12,50 €", "Kauf", "Abgeschlossen"], ["★ StatTrak™ Karambit | Doppler Phase 2 (Factory New)", "2026-12-24 09:12:00", "1.234,00 €", "Verkauf", "Abgeschlossen"],
+    ["Desert Eagle | Printstream (Minimal Wear)", "2026-12-26", "49,99 €", "Kauf", "Abgeschlossen"]]);
+  eq(brief(readSample(pages.nested)), [["Glock-18 | Fade (Factory New)", "12/24/2026 18:30", "£ 1,250.00", "Kauf", ""], ["USP-S | Kill Confirmed (Well-Worn)", "12/03/2026 08:15", "£ 45.10", "Verkauf", ""],
+    ["Souvenir AWP | Dragon Lore (Field-Tested)", "12/02/2026 08:15", "£ 9.99", "Erstattung oder Zahlung", ""]]);
+  eq(brief(readSample(pages.grid, "buff.163.com")), [["M4A4 | Neo-Noir (Field-Tested)", "2026-12-24 18:30:11", "¥ 71.90 CNY", "Kauf", "Abgeschlossen"], ["Sticker | Crown (Foil)", "2026-11-02 08:00:00", "¥ 3888 CNY", "Kauf", "Abgebrochen"]]);
+  const orders = readSample(pages.orders);
+  eq(orders.entries.map((e) => [e.name, e.date.slice(0, 10), e.amounts[0], e.count, e.status]), [[REDLINE, "2026-12-24", "12,50 €", "", "Abgeschlossen"], ["Kilowatt Case", "2026-12-24", "1,60 €", "2", "Abgeschlossen"], [ASIIMOV, "2026-12-01", "99,00 €", "", "Abgebrochen"]]);
+});
+await test("Seite übernehmen: Handelspartner, E-Mail und Kontostand verlassen den Browser nicht", () => {
+  const sent = JSON.stringify([pages.table, pages.cards].map((page) => readSample(page)));
+  eq(["john", "example", "Karambit King", "Muster", "Erika", "1,204", "1,135", "88.00", "0.25", "15,00"].filter((text) => sent.includes(text)), []);
+});
+await test("Seite übernehmen: Inventar, Angebote, Verkäufe anderer, Guthaben und Tausch gehen nicht als Käufe durch", () => {
+  const { inventory, offers, feed, coins, swaps } = pages;
+  eq([inventory, offers, feed, coins, swaps].map((page) => readSample(page).problem), ["offers", "offers", "public", "coins", "swaps"]);
+  // Auch unter einer Adresse, die nach Historie klingt.
+  const history = { path: "/account/history", title: "History" };
+  eq([readSample({ ...inventory, ...history, html: inventory.html.replace("<h1>Inventory", "<h1>History") }).problem, readSample({ ...feed, ...history }).problem], ["undated", "public"]);
+  eq(readSample({ path: "/blog", title: "News", html: `<h1>Best skins</h1><p>The ${REDLINE} costs $12.50 on 24 Dec 2026.</p>` }).problem, "unknown");
+});
+await test("Seite übernehmen: mehrere Beträge, Sätze, ein Preis für mehrere Artikel und Abschnitte", () => {
+  const row = (cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`;
+  const sales = readSample({ path: "/sales", title: "", html: `<h1>My sales</h1><table><tr><th>Item</th><th>Sold on</th><th>Price</th><th>Fee</th><th>You receive</th></tr>${row([REDLINE, "2026-12-01", "$10.00", "$0.50", "$9.50"])}</table>` });
+  eq([sales.labels, sales.entries[0].amounts, sales.entries[0].fee, sales.entries[0].kind], [["Price", "You receive"], ["$10.00", "$9.50"], "$0.50", "Verkauf"]);
+  // Welcher Betrag gilt, entscheidet die Person.
+  const { table, map } = readEntries({ host: "a.example", ...sales });
+  eq([openFields(table, map), table.columns], [["amount"], ["Artikel", "Datum", "Price", "You receive", "Gebühr", "Art"]]);
+  eq(brief(readSample({ path: "/activity", title: "", html: `<h1>Transaction history</h1><ul><li>You bought ${REDLINE} from john123 for $12.50 on Dec 1, 2026</li><li>You sold ${ASIIMOV} to max for $70 on Dec 2, 2026</li></ul>` })), [[REDLINE, "2026-12-01", "$12.50", "Kauf", ""], [ASIIMOV, "2026-12-02", "$70", "Verkauf", ""]]);
+  const bundle = readSample({ path: "/orders", title: "", html: `<h1>Purchase history</h1>${["01", "02"].map((day) => `<div><div>2026-12-${day}</div><ul><li>${REDLINE}</li><li>${ASIIMOV}</li></ul><div>Total: €50.00</div></div>`).join("")}` });
+  eq([bundle.entries[0].name, pageDeals(bundle).deals.length, pageDeals(bundle).dropped[0].reason], [`${REDLINE}, ${ASIIMOV}`, 0, "Ein Preis für mehrere Artikel. Trage sie einzeln ein"]);
+  const list = (name) => `<ul>${[1, 2].map((day) => `<li><div>${name}</div><div>12,50 €</div><div>0${day}.12.2026</div></li>`).join("")}</ul>`;
+  eq(readSample({ path: "/profile", title: "", html: `<h2>Käufe</h2>${list(REDLINE)}<h2>Verkäufe</h2>${list(ASIIMOV)}<h2>Recently sold</h2>${list("Kilowatt Case")}` }).entries.map((e) => [e.name, e.kind]), [[REDLINE, "Kauf"], [REDLINE, "Kauf"], [ASIIMOV, "Verkauf"], [ASIIMOV, "Verkauf"]]);
+});
+await test("Seite übernehmen: Tage ohne Jahr und wie „vor 2 Tagen“ nur, wenn sie eindeutig sind", () => {
+  const when = (text) => { const found = findWhen(text, PAGE_NOW); return found && [found.text, found.rough, found.yearless]; };
+  const cases = { "vor 3 Stunden": ["2026-12-27", 0, false], "vor 15 Stunden": ["2026-12-27", 1, false], "gestern 14:05": ["2026-12-26 14:05:00", 0, false], "vor 2 Tagen": ["2026-12-25", 1, false], "2 weeks ago": ["2026-12-13", 7, false], "1 day 3 hours ago": ["2026-12-26", 0, false],
+    "12 Dec, 14:05": ["2026-12-12 14:05:00", 0, true], "30.12.": ["2025-12-30", 0, true], "Dec 24th, 2026 6:30 PM": ["2026-12-24 18:30:00", 0, false], "03/04/2026 14:05": ["03/04/2026 14:05", 0, false], "14:05, 12.12.2026": ["2026-12-12 14:05:00", 0, false], "in 2 days": null, "12.50": null, "31.02.2026": null };
+  eq(Object.keys(cases).map(when), Object.values(cases));
+  const list = (days) => readSample({ path: "/history", title: "", html: `<h1>Purchase history</h1>${days.map((day) => `<div><div>${REDLINE}</div><div>$5.00</div><div>${day}</div></div>`).join("")}` }).entries.map((e) => [e.date, e.rough]);
+  // Nennen ältere Zeilen ihr Jahr, meint eine ohne das laufende.
+  eq([list(["12 Dec", "3 Nov"]), list(["12 Dec", "3 Nov 2025"])], [[["2026-12-12", 1], ["2026-11-03", 1]], [["2026-12-12", 0], ["2025-11-03", 0]]]);
+});
+await test("Seite übernehmen: weiter gescrollt kommt nur das Neue dazu, auch nach einem ungefähren Tag", () => {
+  const plan = (result, manual) => planImport(result, manual, anyName);
+  const first = plan(pageDeals(readSample(pages.endless())), []);
+  eq(first.fresh.map((d) => [d.name, d.rough ?? 0]), [[REDLINE, 0], ["Revolution Case", 0], ["Revolution Case", 0], ["AWP | Asiimov (Battle-Scarred)", 1]]);
+  const manual = imported(first.fresh);
+  eq(manual.map((e) => e.import.rough), [undefined, undefined, undefined, 1]);
+  const later = plan(pageDeals(readSample(pages.endless(true))), manual);
+  eq([later.fresh.map((d) => d.name), later.present.length], [["MP9 | Hot Rod (Factory New)", "P250 | See Ya Later (Minimal Wear)"], 4]);
+  // Steht der Tag später genau da und liegt einen daneben, ist es wahrscheinlich derselbe Kauf.
+  const exact = { ...first.fresh[3], day: "2026-12-24", rough: undefined, row: "neu" };
+  eq(plan({ deals: [exact], dropped: [] }, manual).fresh.map((d) => d.similar), [true]);
+});
+await test("Seite übernehmen: Stückzahl ohne Preisangabe fragt nach, Status und Art grenzen aus", () => {
+  const { table, map } = readEntries({ host: "a.example", ...readSample(pages.orders) });
+  eq(openFields(table, map), ["kind", "each"]);
+  eq(pageDeals(readSample(pages.orders), { kind: "purchase", each: false }).deals.map((d) => [d.name, d.count, d.cents, d.currency]), [[REDLINE, 1, 1250, "EUR"], ["Kilowatt Case", 2, 160, "EUR"]]);
+  eq(pageDeals(readSample(pages.table)).dropped.map((d) => [d.reason, d.bad]), [["Nicht abgeschlossen („Abgebrochen“)", false], ["Nicht abgeschlossen („Offen“)", false]]);
+});
+await test("Seite übernehmen: das Programm nimmt nur genau die vereinbarten Felder", () => {
+  const good = { host: "skins.example", ...readSample(pages.table) };
+  const entry = good.entries[0];
+  const changed = (change) => readEntries({ ...good, entries: [{ ...entry, ...change }] });
+  eq([Boolean(readEntries(good)), Boolean(changed({}))], [true, true]);
+  const broken = [null, "x", [], { ...good, more: 1 }, { ...good, host: "a b" }, { ...good, host: "<b>" }, { ...good, entries: [] }, { ...good, entries: Array(2001).fill(entry) }, { ...good, labels: ["", ""] }, { ...good, labels: ["<b>"] }, { ...good, missed: -1 }, { ...good, cut: 1 }];
+  eq(broken.map(readEntries), broken.map(() => null));
+  const wrong = [{ name: "" }, { name: "x".repeat(151) }, { name: "a\u202eb" }, { name: "max@example.com" }, { name: 5 }, { date: "gestern" }, { date: "=1+1" }, { rough: -1 }, { rough: true }, { amounts: ["abc"] }, { amounts: ["1"].concat("2") }, { amounts: "12" }, { fee: "<1>" }, { kind: "purchase" }, { status: "Käufer Max" }, { count: "1e9" }, { seller: "Max" }];
+  eq(wrong.map((change) => changed(change)), wrong.map(() => null));
+  // Fremdes HTML ist nur Text und macht die übrigen Zeilen nicht ungültig.
+  const hostile = readSample({ path: "/purchases", title: "", html: `<h1>My purchases</h1><table><tr><th>Item</th><th>Price</th><th>Date</th></tr>${["&lt;img src=x onerror=alert(1)&gt;", "A\u202egnp | X (Factory New)", "x".repeat(5000), REDLINE].map((name) => `<tr><td>${name}</td><td>€5.00</td><td>2026-12-01</td></tr>`).join("")}</table>` });
+  eq([hostile.entries.map((e) => e.name), hostile.missed, Boolean(readEntries({ host: "a.example", ...hostile }))], [["img src=x onerror=alert(1)", "Agnp | X (Factory New)", REDLINE], 1, true]);
+});
+await test("Seite übernehmen: Artikelnamen aus Kürzeln, Phasen und getrennten Angaben", () => {
+  const name = (text) => { const item = readItem(text); return item && writeItem(item); };
+  const cases = { "ak47 redline FT": "AK-47 | redline (Field-Tested)", "★ StatTrak™ Karambit | Doppler (Factory New) - Phase 2": "★ StatTrak™ Karambit | Doppler Phase 2 (Factory New)", "Butterfly Knife | Doppler Rubin (Fabrikneu)": "★ Butterfly Knife | Doppler Ruby (Factory New)", "M4A1-S | Printstream (Minimale Gebrauchsspuren)": "M4A1-S | Printstream (Minimal Wear)",
+    "Paris 2023 Mirage Souvenir Package": "Paris 2023 Mirage Souvenir Package", "Sticker | Crown (Foil)": "Sticker | Crown (Foil)", "Max Mustermann": null, "max@example.com AK-47": null, "Completed": null };
+  eq(Object.keys(cases).map(name), Object.values(cases));
+  eq([readItem("Nova King").firm, nameFinder([REDLINE])(name("ak47 redline FT"))], [false, REDLINE]);
+});
+await test("Seite übernehmen: Handelsseiten erkennen", () => {
+  eq([siteOf("www.skinport.com").name, siteOf("de.skinbaron.de").name, siteOf("notskinport.com").name, siteOf("www.neu.example").name, siteOf("buff.163.com").currency], ["Skinport", "SkinBaron", "notskinport.com", "neu.example", "CNY"]);
+  eq([isLoaded("steamcommunity.com"), isLoaded("store.steampowered.com"), isLoaded("csfloat.com"), isLoaded("skinport.com")], [true, true, true, false]);
+  eq(SITES.filter((site) => siteOf(site.host) !== site), []);
 });
 await test("Datei-Import: beliebiges JSON wird zur Tabelle", () => {
   const table = jsonTable({ ok: true, result: { list: [{ item: { name: "X" }, price: 12.345, date: 1736164800, type: "buy" }, { item: { name: "Y" }, price: 3, date: 1736164800, type: "sell", extra: [1] }] } });

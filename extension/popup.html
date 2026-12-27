@@ -13,7 +13,14 @@
   <header><img src="icon128.png" width="36" height="36" alt=""><h1>SkinLedger</h1></header>
   <p id="state" class="status busy" role="status">Sucht das Programm …</p>
   <p id="hint" class="hint">Diese Erweiterung liest deine Daten bei Steam und CSFloat. Angezeigt werden sie im Programm.</p>
-  <button type="button" id="open">Programm öffnen</button>
+  <div id="take-box" hidden>
+    <h2 id="take-title">Käufe von anderen Seiten</h2>
+    <p id="take-hint" class="hint"></p>
+    <p id="take-rule" class="hint rule" hidden></p>
+    <button type="button" id="take" hidden>Diese Seite übernehmen</button>
+    <p id="take-status" class="status" role="status" hidden></p>
+  </div>
+  <button type="button" id="open" class="quiet">Programm öffnen</button>
   <a href="test.html" target="_blank">Datentest</a>
 </main>
 </body>

@@ -2,7 +2,7 @@
  * Liest eine Datei von einem anderen Marktplatz als Tabelle: { columns, rows: [{ line, cells }], numeric }.
  * CSV mit jedem üblichen Trennzeichen oder JSON. Was die Spalten bedeuten, klärt import-rows.js.
  */
-import { headingScore } from "./import-words.js";
+import { headingScore } from "./lib/import-words.js";
 
 /** Fehler mit einer Meldung, die direkt in der Oberfläche stehen darf. */
 export class ImportError extends Error {}

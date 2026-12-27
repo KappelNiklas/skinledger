@@ -34,6 +34,8 @@ Unter „Einstellungen“ lässt sich die Farbe der Oberfläche wählen, fertig 
 
 **Datei einlesen**: Käufe und Verkäufe von anderen Marktplätzen lassen sich unter „Ausgaben“ aus einer CSV- oder JSON-Datei übernehmen. SkinLedger erkennt Spalten, Datum, Beträge und Währung, die Zuordnung lässt sich ändern. Vor dem Übernehmen zeigt eine Vorschau, was neu, schon vorhanden, übersprungen und fehlerhaft ist. Dieselbe Datei zählt nie doppelt, und ein ganzer Import lässt sich wieder entfernen.
 
+**Diese Seite übernehmen**: Ohne Datei und ohne API-Key geht es von fast jeder Handelsseite. Im Browser anmelden, dort die eigene Kauf- oder Verkaufshistorie öffnen, auf das SkinLedger-Symbol und dann auf „Diese Seite übernehmen“ klicken. Im Programm öffnet sich dieselbe Vorschau wie bei einer Datei, gespeichert wird erst nach der Bestätigung. Siehe „Was SkinLedger von einer Webseite liest“.
+
 Der Datentest (`test.html`, im Browser hinter dem SkinLedger-Symbol) zeigt, was jede Quelle liefert, und prüft, ob der Inventarverlauf zum heutigen Inventar passt.
 
 ## Installieren
@@ -98,8 +100,11 @@ Nur im Browser gelten die Anmeldungen bei Steam und CSFloat, deshalb liest weite
 | `app/ui/browser.js` | schickt der Erweiterung Aufträge |
 | `extension/background.js` | sucht alle 30 Sekunden das Programm und öffnet dann `reader.html` |
 | `extension/reader.js` | führt die Aufträge auf einer unsichtbaren Seite aus und speichert nichts |
+| `extension/popup.js` | Fenster hinter dem SkinLedger-Symbol, liest auf Klick die offene Seite (`page-capture.js`, `page-rows.js`) |
 
 Das Programm wartet an `127.0.0.1:27183`, erreichbar nur von diesem Rechner, und nimmt nur diese Erweiterung an. Webseiten kommen nicht durch. Ein anderes Programm auf demselben Rechner könnte sich als eine der beiden Seiten ausgeben.
+
+Von sich aus schickt die Erweiterung nur eine Art Nachricht: die Einträge einer Seite, die jemand gerade übernehmen will. `page-entries.js` prüft sie Feld für Feld, und sie kann nur die Vorschau öffnen, nichts speichern.
 
 Gespeichert wird unter `%APPDATA%\SkinLedger`, der CSFloat-Key von Windows verschlüsselt. Das Fenster selbst lädt aus dem Netz nur Artikelbilder. Preisliste und Wechselkurs für die Preisalarme holt das Programm dahinter, ohne Browser und ohne Anmeldung, ebenso den Steam-Preis der Verkaufshilfe, die Artikelnamen und Kurse für eigene Einträge und neue Versionen.
 
@@ -194,7 +199,17 @@ Jede CSV mit Überschriften und mindestens Artikel, Datum und Betrag. Diese Antw
 | Waxpeer | `POST /v2/my-history` | [docs.waxpeer.com](https://docs.waxpeer.com/api/user/my-history-v2.md) |
 | DMarket | `GET /marketplace-api/v1/user-offers/closed` (Verkäufe) und `…/user-targets/closed` (nur Käufe über Kaufgebote) | [docs.dmarket.com](https://docs.dmarket.com/v1/swagger.html) |
 
-Mehrere Seiten einer Antwort dürfen als Liste in einer Datei stehen. Für andere Marktplätze wie BUFF163 oder SkinBaron nimmst du eine eigene Tabelle als CSV.
+Mehrere Seiten einer Antwort dürfen als Liste in einer Datei stehen. Für andere Marktplätze wie BUFF163 oder SkinBaron nimmst du eine eigene Tabelle als CSV oder „Diese Seite übernehmen“.
+
+## Was SkinLedger von einer Webseite liest
+
+- **Nur auf Klick, nur diese Seite.** Die Erweiterung hat keinen Zugriff auf alle Webseiten. `activeTab` und `scripting` gelten für den Tab, in dem das Symbol angeklickt wurde. Sie klickt dort nichts, lädt nichts nach und ruft keine Schnittstelle auf.
+- **Nur, was geladen ist**, höchstens 2.000 Einträge auf einmal. Bei Listen mit mehreren Seiten umblättern oder weiter scrollen und noch einmal übernehmen. Was schon da ist, zählt nicht doppelt. Zwei gleiche Käufe am selben Tag ohne Uhrzeit zählen nur als zwei, wenn beide auf derselben geladenen Seite stehen.
+- **An das Programm gehen** Name der Seite, Artikel, Tag, Betrag, Gebühr, Anzahl, Kauf oder Verkauf und Status. Handelspartner, E-Mail-Adressen, Kontostand und Cookies bleiben im Browser.
+- **Geraten wird nichts.** Tage wie „vor 2 Tagen“ oder ohne Jahr kommen nur mit einem eigenen Häkchen dazu. Fehlt die Währung oder ist unklar, ob etwas Kauf oder Verkauf war, fragt die Vorschau. Tausch, Pakete mit einem Gesamtpreis, Guthaben der Seite (Coins) und Kryptowährungen werden nie zu einem Eurobetrag.
+- **Inventar, Angebote und Verkäufe von allen** lehnt SkinLedger ab. Es braucht einen Hinweis darauf, dass es die eigene Historie ist.
+- **Regeln der Seiten:** Einige verbieten, Daten automatisch auszulesen, zum Beispiel BUFF163, CS.MONEY, Waxpeer und ShadowPay. Die bekannten stehen in `sites.js`, dort erscheint vor dem Klick ein Hinweis.
+- Seiten in fremden Rahmen (`iframe`) sind nicht lesbar. Wird nichts erkannt, bleiben Datei und „Eintragen“.
 
 ## Wie Preise und Ergebnisse entstehen
 

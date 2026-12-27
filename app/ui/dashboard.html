@@ -527,6 +527,7 @@
   <button type="button" id="import-close" class="quiet" aria-label="Schließen">✕</button>
   <h2 id="import-title">Datei einlesen</h2>
   <p class="hint">Käufe und Verkäufe von einem anderen Marktplatz, als CSV oder JSON. Excel-Tabellen speicherst du vorher als CSV. Übernommen wird erst, wenn du unten bestätigst.</p>
+  <p class="hint">Ohne Datei geht es auch: Öffne im Browser deine Kaufhistorie bei dem Marktplatz, klicke auf das SkinLedger-Symbol und dann auf „Diese Seite übernehmen“.</p>
   <div class="row"><button type="button" id="import-choose" autofocus>Datei wählen</button><span id="import-file-name"></span></div>
   <p class="status" id="import-status" role="status" hidden></p>
   <form id="import-form" novalidate hidden>
@@ -542,6 +543,7 @@
       <dl class="tiles" id="import-counts"></dl>
       <label class="import-choice" id="import-similar-box"><input type="checkbox" id="import-similar"><span id="import-similar-text"></span></label>
       <label class="import-choice" id="import-unknown-box"><input type="checkbox" id="import-unknown"><span id="import-unknown-text"></span></label>
+      <label class="import-choice" id="import-rough-box"><input type="checkbox" id="import-rough"><span id="import-rough-text"></span></label>
       <ul class="notes" id="import-notes"></ul>
       <div class="scroll" id="import-sample-box"><table id="import-sample"></table></div>
       <p class="hint" id="import-more"></p>

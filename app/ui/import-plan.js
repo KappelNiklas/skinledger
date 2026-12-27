@@ -1,7 +1,7 @@
 /**
  * Vergleicht eingelesene Geschäfte mit den eigenen Einträgen und macht Einträge daraus. An jedem steht
  * `import`: { id, at, file, row, time }. `id` und `at` gehören zum ganzen Import, `row` ist die Zeile oder
- * Nummer beim Marktplatz und `time` der genaue Zeitpunkt, falls bekannt.
+ * Nummer beim Marktplatz und `time` der genaue Zeitpunkt, falls bekannt. `rough` sagt, um wie viele Tage der Tag danebenliegen kann.
  */
 import { marketName } from "./lib/phases.js";
 
@@ -47,7 +47,7 @@ export function planImport({ deals, dropped }, manual, { find, complete }) {
   match("present", (d) => byRow(d.row, samePlace(d)));
   match("present", (d) => byDeal(dealKey(d), (e) => samePlace(d)(e) && e.day === d.day && (!e.import || sameMoment(e, d))));
   match("similar", (d) => byRow(d.row, () => true));
-  match("similar", (d) => byDeal(dealKey(d), (e) => !otherMoment(e, d) && Math.abs(Date.parse(e.day) - Date.parse(d.day)) <= (e.import ? 0 : DAY)));
+  match("similar", (d) => byDeal(dealKey(d), (e) => !otherMoment(e, d) && Math.abs(Date.parse(e.day) - Date.parse(d.day)) <= DAY * Math.max(e.import ? 0 : 1, e.import?.rough ?? 0, d.rough ?? 0)));
 
   const undone = new Set(dropped.flatMap((d) => d.rows ?? []));
   return {
@@ -57,8 +57,8 @@ export function planImport({ deals, dropped }, manual, { find, complete }) {
   };
 }
 
-export const toManual = (deals, { id, at, file }, newId = () => crypto.randomUUID()) => deals.map(({ kind, name, count, cents, currency, day, place, original, row, time }) => ({
-  id: newId(), kind, name, count, cents, currency, day, place, ...(original ? { original } : {}), import: { id, at, file, row, ...(time ? { time } : {}) },
+export const toManual = (deals, { id, at, file }, newId = () => crypto.randomUUID()) => deals.map(({ kind, name, count, cents, currency, day, place, original, row, time, rough }) => ({
+  id: newId(), kind, name, count, cents, currency, day, place, ...(original ? { original } : {}), import: { id, at, file, row, ...(time ? { time } : {}), ...(rough ? { rough } : {}) },
 }));
 
 /** Alle Importe, neueste zuerst: { id, at, file, places, purchases, sales }. */

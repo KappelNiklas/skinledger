@@ -33,7 +33,13 @@ function update(next) {
 native.onStatus(update);
 native.status().then(update);
 
-native.onMessage(({ id, event, args, result, error }) => {
+/** Nimmt Einträge einer Webseite an und sagt, was daran nicht ging. Siehe view-import.js. */
+let takePage = null;
+export const onPage = (listener) => (takePage = listener);
+
+native.onMessage(({ id, event, args, result, error, page }) => {
+  // Das Einzige, was die Erweiterung von sich aus schickt.
+  if (page !== undefined) return takePage && typeof id === "string" && id.length < 60 ? native.send({ taken: id, problem: takePage(page) }) : undefined;
   const call = running.get(id);
   // Antworten auf Aufträge von vor dem Neuladen des Fensters gehören zu niemandem mehr.
   if (!call) return;

@@ -1,34 +1,39 @@
-/** Fenster „Datei einlesen“: Käufe und Verkäufe von anderen Marktplätzen als eigene Einträge übernehmen. */
+/** Fenster „Datei einlesen“: Käufe und Verkäufe von anderen Marktplätzen als eigene Einträge übernehmen, aus einer Datei oder von einer Webseite, die die Erweiterung gelesen hat. */
 import { $, el, formatDay, money, num, tableParts, textRow } from "./lib/ui.js";
 import { searcher } from "./lib/search.js";
+import { siteOf } from "./lib/sites.js";
+import { onPage } from "./browser.js";
 import { formatOf } from "./import-formats.js";
 import { ImportError, decode, jsonTable, readFile } from "./import-file.js";
 import { convertTable, finish, guess, guessCurrency, guessOrder, openFields } from "./import-rows.js";
 import { importsOf, planImport, removeImport, toManual } from "./import-plan.js";
-import { CURRENCIES } from "./import-words.js";
+import { CURRENCIES } from "./lib/import-words.js";
 import { collectNames, hasNames, loadNames } from "./item-names.js";
-import { isoToday, placesOf } from "./manual.js";
+import { placesOf } from "./places.js";
+import { readEntries } from "./page-entries.js";
 import { initSuggest } from "./suggest.js";
 
 const CONFIRM_MS = 4000;
 const SAMPLES = 5;
+const CHOICES = ["import-similar", "import-unknown", "import-rough"];
 /** Mehr Zeilen am Stück liest niemand, die Zahl daneben stimmt trotzdem. */
 const MOST_LISTED = 500;
 
 const FIELDS = [
   ["name", "Artikel"], ["date", "Datum"], ["dayFirst", "Reihenfolge im Datum", [["true", "Tag zuerst (31/12)"], ["false", "Monat zuerst (12/31)"]]],
   ["amount", "Betrag"], ["currency", "Währung"], ["kind", "Kauf oder Verkauf", [["purchase", "Alles sind Käufe"], ["sale", "Alles sind Verkäufe"], ["sign", "Minus ist Kauf, Plus ist Verkauf"]]],
-  ["count", "Anzahl"], ["each", "Der Betrag gilt", [["false", "für alle Stück zusammen"], ["true", "für ein Stück"]]],
+  ["count", "Anzahl"], ["each", "Betrag gilt für", [["false", "alle Stück zusammen"], ["true", "ein Stück"]]],
   ["fee", "Gebühr"], ["status", "Status"], ["place", "Marktplatz je Zeile"],
 ];
 /** Ohne diese Spalten geht es auch. */
 const OPTIONAL = { count: "Immer 1", fee: "Schon eingerechnet", status: "Alles ist abgeschlossen", place: "Überall derselbe" };
 const FIXED = ["dayFirst", "each"];
 const NAMES = Object.fromEntries(FIELDS);
+const NEXT_PAGE = "Für weitere Einträge blättere dort um oder scrolle weiter nach unten, dann klicke noch einmal auf „Diese Seite übernehmen“. Was schon übernommen ist, zählt nicht doppelt.";
 
 let state;
 let save;
-/** { file, format, data } oder { file, table, map }, solange eine Datei offen ist. */
+/** { file, format, data } oder { file, table, map }, solange eine Datei offen ist. Von einer Webseite kommt dazu `page`. */
 let source = null;
 /** Schon geladene EZB-Kurse je Währung: { since, days }. */
 const rates = {};
@@ -41,6 +46,7 @@ let turn = 0;
 
 const say = (text = "", tone = "") => Object.assign($("import-status"), { className: `status ${tone}`, textContent: text, hidden: !text });
 const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+const dayOf = (d) => `${d.rough ? "etwa " : ""}${formatDay(new Date(`${d.day}T12:00`))}`;
 const amountOf = (d) => (d.original ? `${money(d.original.cents, d.original.currency)} = ${money(d.cents, "EUR")}` : money(d.cents, d.currency));
 
 // ---------- Zuordnung
@@ -87,12 +93,20 @@ async function loadRates(deals) {
   }));
 }
 
+function pageNotes({ missed, others, cut }) {
+  return [
+    cut ? "Die Seite war zu lang, das Ende fehlt." : `Dabei ist nur, was auf der Seite gerade geladen war. ${NEXT_PAGE}`,
+    ...(missed ? [`${count(missed, "Zeile", "Zeilen")} ohne erkennbaren Artikel ${missed === 1 ? "fehlt" : "fehlen"}.`] : []),
+    ...(others ? [`Auf der Seite ist noch eine anders aufgebaute Liste mit ${count(others, "Eintrag", "Einträgen")}. Sie ist nicht dabei.`] : []),
+  ];
+}
+
 /** Liste zum Aufklappen, nach Grund zusammengefasst. */
 function details(title, rows) {
   const reasons = Map.groupBy(rows, (r) => r.reason ?? "");
   const lists = [...reasons].map(([reason, list]) => el("div", {},
     ...(reason ? [el("p", { textContent: `${reason} (${num(list.length)})` })] : []),
-    el("ul", {}, ...list.slice(0, MOST_LISTED).map((r) => el("li", { textContent: `${r.line ? `${source.table?.numeric === false ? "Zeile" : "Nr."} ${num(r.line)}: ` : ""}${r.text ?? `${formatDay(new Date(`${r.day}T12:00`))}, ${r.name}, ${amountOf(r)}`}` })),
+    el("ul", {}, ...list.slice(0, MOST_LISTED).map((r) => el("li", { textContent: `${r.line ? `${source.table?.numeric === false ? "Zeile" : "Nr."} ${num(r.line)}: ` : ""}${r.text ?? `${dayOf(r)}, ${r.name}, ${amountOf(r)}`}` })),
       ...(list.length > MOST_LISTED ? [el("li", { textContent: `und ${num(list.length - MOST_LISTED)} weitere` })] : []))));
   return el("details", {}, el("summary", { textContent: title }), el("div", { className: "import-rows" }, ...lists));
 }
@@ -102,7 +116,9 @@ function showPlan({ fresh, present, undone }, dropped) {
   const unknown = fresh.filter((d) => d.unknown && !d.similar);
   const takeSimilar = $("import-similar").checked;
   const takeUnknown = $("import-unknown").checked;
-  chosen = fresh.filter((d) => (d.similar ? takeSimilar : !d.unknown || takeUnknown));
+  const rough = fresh.filter((d) => d.rough);
+  const takeRough = $("import-rough").checked;
+  chosen = fresh.filter((d) => (d.similar ? takeSimilar : !d.unknown || takeUnknown) && (!d.rough || takeRough));
   const [bad, skipped] = [dropped.filter((d) => d.bad), dropped.filter((d) => !d.bad)];
   const [sales, purchases] = [chosen.filter((d) => d.kind === "sale").length, chosen.filter((d) => d.kind === "purchase").length];
   const left = fresh.length - chosen.length;
@@ -114,19 +130,22 @@ function showPlan({ fresh, present, undone }, dropped) {
   $("import-unknown-box").hidden = !unknown.length;
   $("import-unknown-text").textContent = `Auch ${count(unknown.length, "Artikel", "Artikel")} übernehmen, ${unknown.length === 1 ? "den" : "die"} SkinLedger nicht kennt, etwa aus anderen Spielen. Bild und heutiger Preis fehlen dann.`;
 
-  const notes = [];
+  $("import-rough-box").hidden = !rough.length;
+  $("import-rough-text").textContent = `Auch ${count(rough.length, "Eintrag", "Einträge")} mit ungefährem Tag übernehmen. Auf der Seite steht er nicht genau, etwa „vor 2 Tagen“ oder ohne Jahr. Prüfe unten die geschätzten Tage.`;
+
+  const notes = source.page ? pageNotes(source.page) : [];
   if (undone.length) notes.push(`Schon übernommen, inzwischen aber erstattet: ${undone.map((e) => e.name).join(", ")}. Lösche ${undone.length === 1 ? "diesen Eintrag" : "diese Einträge"} unter „Einträge“ selbst.`);
   if (!complete) notes.push("Die Artikelnamen lassen sich gerade nicht prüfen, weil die Preisliste fehlt.");
   $("import-notes").replaceChildren(...notes.map((textContent) => el("li", { textContent })));
 
   $("import-sample-box").hidden = !chosen.length;
   $("import-sample").replaceChildren(...tableParts(["Datum", "Artikel", "Art", "Betrag"], chosen.slice(0, SAMPLES).map((d) =>
-    textRow([formatDay(new Date(`${d.day}T12:00`)), d.count > 1 ? `${num(d.count)}× ${d.name}` : d.name, d.kind === "sale" ? "Verkauf" : "Kauf", amountOf(d)]))));
+    textRow([dayOf(d), d.count > 1 ? `${num(d.count)}× ${d.name}` : d.name, d.kind === "sale" ? "Verkauf" : "Kauf", amountOf(d)]))));
   const total = fresh.length + present.length + dropped.length;
   $("import-more").textContent = `${count(total, "Zeile", "Zeilen")} gelesen${chosen.length > SAMPLES ? `, oben stehen die ersten ${SAMPLES} neuen` : ""}.`;
   $("import-details").replaceChildren(...[
     [`Fehlerhaft (${num(bad.length)})`, bad], [`Übersprungen (${num(skipped.length)})`, skipped], [`Gleicher Eintrag vorhanden (${num(similar.length)})`, similar],
-    [`Unbekannte Artikel (${num(unknown.length)})`, unknown], [`Schon vorhanden (${num(present.length)})`, present],
+    [`Unbekannte Artikel (${num(unknown.length)})`, unknown], [`Ungefährer Tag (${num(rough.length)})`, rough], [`Schon vorhanden (${num(present.length)})`, present],
   ].filter(([, rows]) => rows.length).map(([title, rows]) => details(title, rows)));
   $("import-save").textContent = chosen.length ? `${count(chosen.length, "Eintrag", "Einträge")} übernehmen` : "Nichts zu übernehmen";
 }
@@ -172,14 +191,29 @@ function reset() {
 /** „buff163-2025.csv“ nennt den Marktplatz oft schon. */
 const placeIn = (file) => placesOf([]).find((place) => file.toLowerCase().replace(/[^a-z0-9]/g, "").includes(place.toLowerCase().replace(/[^a-z]/g, ""))) ?? "";
 
+async function prepareNames() {
+  await loadNames();
+  complete = hasNames();
+  find = collectNames(state).findName;
+}
+
+/** Zeigt die Zuordnung zu `source`. */
+function showSource(place, name, hint) {
+  $("import-file-name").textContent = name;
+  $("import-place").value = place;
+  $("import-format").textContent = hint;
+  $("import-fields").hidden = Boolean(source.format);
+  for (const id of CHOICES) $(id).checked = false;
+  if (source.table) renderFields();
+  $("import-form").hidden = false;
+}
+
 async function open(file) {
   reset();
   say("Datei wird gelesen …", "busy");
   try {
     const { json, table } = readFile(decode(await file.arrayBuffer()));
-    await loadNames();
-    complete = hasNames();
-    find = collectNames(state).findName;
+    await prepareNames();
     const format = json === undefined ? null : formatOf(json);
     const read = format ? null : table ?? jsonTable(json);
     source = { file: file.name, ...(format ? { format, data: json } : { table: read, map: guess(read) }) };
@@ -189,14 +223,28 @@ async function open(file) {
   }
   say();
   $("import-choose").textContent = "Andere Datei";
-  $("import-file-name").textContent = file.name;
-  $("import-place").value = source.format?.place ?? placeIn(file.name);
-  $("import-format").textContent = source.format ? `Erkannt: ${source.format.label}.` : "Prüfe, ob die Spalten stimmen. In Klammern steht der erste Wert.";
-  $("import-fields").hidden = Boolean(source.format);
-  $("import-similar").checked = $("import-unknown").checked = false;
-  if (source.table) renderFields();
-  $("import-form").hidden = false;
+  showSource(source.format?.place ?? placeIn(file.name), file.name, source.format ? `Erkannt: ${source.format.label}.` : "Prüfe, ob die Spalten stimmen. In Klammern steht der erste Wert.");
   await preview();
+}
+
+/**
+ * Öffnet die Vorschau mit den Einträgen einer Webseite. Gespeichert wird auch hier erst nach der Bestätigung. Liefert, was nicht
+ * ging: "invalid" bei allem, was nicht genau passt, "open", solange noch eine andere Vorschau wartet, sonst null.
+ */
+function openPage(sent) {
+  const read = readEntries(sent);
+  if (!read) return "invalid";
+  if ($("import").open && source) return "open";
+  reset();
+  say();
+  renderPast();
+  const { host, table, map, missed, others, cut } = read;
+  source = { file: host, table, map, page: { missed, others, cut } };
+  showSource(siteOf(host).name, `Seite ${host}`, "Von der Webseite gelesen. Prüfe, ob alles stimmt. In Klammern steht der erste Wert.");
+  if (!$("import").open) $("import").showModal();
+  $("import").scrollTop = 0;
+  prepareNames().then(preview).catch(console.error);
+  return null;
 }
 
 async function submit() {
@@ -210,9 +258,10 @@ async function submit() {
     $("import-save").disabled = false;
     return say("Das ließ sich nicht speichern. Versuche es noch einmal.", "bad");
   }
+  const fromPage = Boolean(source.page);
   reset();
   renderPast();
-  say(`${count(added.length, "Eintrag ist", "Einträge sind")} übernommen. Sie zählen jetzt unter „Ausgaben“ mit.`, "ok");
+  say(`${count(added.length, "Eintrag ist", "Einträge sind")} übernommen. Sie zählen jetzt unter „Ausgaben“ mit.${fromPage ? ` ${NEXT_PAGE}` : ""}`, "ok");
   $("import").scrollTop = 0;
 }
 
@@ -262,7 +311,7 @@ export function initImport(shared, onSave) {
   }, preview);
   $("import-place").addEventListener("change", () => source && preview());
   $("import-place").addEventListener("input", () => source && preview());
-  for (const id of ["import-similar", "import-unknown"]) $(id).addEventListener("change", preview);
+  for (const id of CHOICES) $(id).addEventListener("change", preview);
   $("import-choose").addEventListener("click", () => $("import-file").click());
   $("import-file").addEventListener("change", ({ target }) => {
     const [file] = target.files;
@@ -272,6 +321,7 @@ export function initImport(shared, onSave) {
     event.preventDefault();
     submit();
   });
+  onPage(openPage);
   $("import-close").addEventListener("click", () => $("import").close());
   for (const button of document.querySelectorAll("[data-import]")) {
     button.addEventListener("click", () => {

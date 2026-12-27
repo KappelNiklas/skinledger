@@ -5,7 +5,8 @@ import { rateOn } from "./lib/rates.js";
 import { searcher } from "./lib/search.js";
 import { $, el, eur, formatDay, money } from "./lib/ui.js";
 import { collectNames, hasNames, loadNames } from "./item-names.js";
-import { FIRST_DAY, bestNames, checkEntry, isoToday, placesOf, putEntry, sameDeal } from "./manual.js";
+import { FIRST_DAY, bestNames, checkEntry, isoToday, putEntry, sameDeal } from "./manual.js";
+import { placesOf } from "./places.js";
 import { initSuggest } from "./suggest.js";
 
 const CONFIRM_MS = 4000;

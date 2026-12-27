@@ -7,8 +7,8 @@
  * Jeder Leser liefert { deals, dropped } wie convertTable in import-rows.js. `row` ist die Nummer, unter
  * der der Marktplatz das Geschäft führt. Daran erkennt der Import es später wieder.
  */
+import { localDay } from "./lib/import-values.js";
 import { phaseNames, withPhase } from "./lib/phases.js";
-import { localDay } from "./import-rows.js";
 
 const isList = Array.isArray;
 /** Wer mehrere Seiten abruft, darf ihre Antworten als Liste in eine Datei legen. */

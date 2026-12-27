@@ -52,7 +52,7 @@ const isManual = shape({
   count: (count) => Number.isInteger(count) && count >= 1 && count <= 10000, cents: (cents) => isNumber(cents) && cents > 0,
   day: (day) => isText(day) && /^20\d\d-\d\d-\d\d$/.test(day) && isTime(Date.parse(day)),
   original: optional(shape({ cents: (cents) => isNumber(cents) && cents > 0, currency: (currency) => isText(currency) && /^[A-Z]{3}$/.test(currency) })),
-  import: optional(shape({ id: isText, at: isTime, file: isText, row: isText, time: optional(isTime) })),
+  import: optional(shape({ id: isText, at: isTime, file: isText, row: isText, time: optional(isTime), rough: optional(isCount) })),
 });
 /** Wunschliste, siehe wishes.js. */
 const isWish = shape({ name: isText, at: isTime, had: isCount, start: optional((cents) => isNumber(cents) && cents > 0), icon: optional(isText), color: optional(isText) });

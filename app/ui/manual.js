@@ -3,11 +3,10 @@
  * { id, kind, name, count, cents, currency, day, place }: `cents` gilt für alle Stück zusammen, `day`
  * ist ein Tag wie "2025-01-06". Aus einer Datei Eingelesenes hat dazu `import` (siehe import-plan.js) und,
  * wenn es in Euro umgerechnet ist, `original` mit { cents, currency }. Anzeige und Speichern stehen in view-entry.js und dashboard.js, gezählt
- * wird in ledger.js.
+ * wird in ledger.js. Auch main.js lädt diese Datei (für backup.js), dort gibt es kein ./lib.
  */
 import { parsePrice } from "./alerts.js";
 
-const PLACES = ["Skinport", "Buff163", "SkinBaron", "DMarket", "CS.MONEY", "BitSkins", "Waxpeer", "Freunde"];
 /** Seit diesem Tag gibt es Skins. Ein Tippfehler im Jahr ergäbe sonst Diagramme mit vielen leeren Jahren. */
 export const FIRST_DAY = "2013-08-13";
 const MOST_PIECES = 10000;
@@ -55,9 +54,6 @@ export function bestNames(names, match, query, own = new Set(), most = 8) {
   const rank = (name) => (own.has(name) ? 0 : 2) + (plain(name).startsWith(start) ? 0 : 1);
   return names.filter(match).map((name) => [rank(name), name]).sort(([a, x], [b, y]) => a - b || x.length - y.length || x.localeCompare(y)).slice(0, most).map(([, name]) => name);
 }
-
-/** Orte, zuletzt benutzte zuerst, dann die üblichen. */
-export const placesOf = (list) => [...new Set([...list.toReversed().map((e) => e.place).filter(Boolean), ...PLACES])];
 
 /** Ein vorhandenes Geschäft, das dasselbe sein könnte: gleicher Artikel laut `isSame`, fast gleicher Tag und Stückpreis. */
 export const sameDeal = (entry, time, entries, isSame = (a, b) => a === b) => entries.find((e) => isSame(e.name, entry.name) && e.kind === entry.kind && !(entry.id && e.id === entry.id) && e.currency === entry.currency

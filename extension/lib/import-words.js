@@ -1,4 +1,4 @@
-/** Wörter, an denen der Import Spalten, Art, Status und Währung erkennt, deutsch, englisch und chinesisch (BUFF163). */
+/** Wörter, an denen Spalten, Art, Status und Währung zu erkennen sind, deutsch, englisch und chinesisch (BUFF163). Für Dateien und Webseiten. */
 
 /** "createdAt", "market_hash_name", "Betrag (EUR)" -> Kleinbuchstaben mit Leerzeichen, ohne Zusatz in Klammern. */
 export const plainHeading = (text) => text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[([（].*?[)\]）]/g, " ").replace(/[_.\-/:]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
@@ -23,8 +23,8 @@ export const headingScore = (cells) => Object.values(HEADINGS).filter((tests) =>
 
 const word = (list) => new RegExp(`(?<!\\p{L})(${list})(?!\\p{L})`, "iu");
 const OTHER = /refund|erstattung|reversal|cancel|storn|deposit|withdraw|einzahl|auszahl|payout|top.?up|aufladung|bonus|退款|充值|提现/i;
-const BUY = word("buy|buying|bought|purchase|purchases|purchased|kauf|käufe|gekauft|einkauf|ankauf");
-const SELL = word("sell|selling|sold|sale|sales|verkauf|verkäufe|verkauft");
+const BUY = word("buy|buying|bought|purchase|purchases|purchased|kauf|käufe|gekauft|einkauf|ankauf|покупка|покупки|куплено");
+const SELL = word("sell|selling|sold|sale|sales|verkauf|verkäufe|verkauft|продажа|продажи|продано");
 
 /** "purchase", "sale", "other" (Einzahlung, Erstattung und Ähnliches) oder null, wenn nichts davon passt. */
 export function kindOf(text) {
@@ -33,8 +33,8 @@ export function kindOf(text) {
   return buy === sell ? null : buy ? "purchase" : "sale";
 }
 
-const UNFINISHED = /pending|process|waiting|active|cancel|abgebrochen|storn|refund|erstattet|fail|fehlgeschlagen|revert|revers|expired|abgelaufen|declined|rejected|abgelehnt|offen|ausstehend|bearbeitung|protected|hold|^open$|失败|取消|退款|等待/i;
-const FINISHED = /^(completed?|success(ful)?|succeeded|finished|done|paid|delivered|received|sold|bought|purchased|released|verified|ok|abgeschlossen|erfolgreich|fertig|erledigt|bezahlt|geliefert|zugestellt|verkauft|gekauft|交易成功|已完成|完成|成功)$/i;
+const UNFINISHED = /pending|process|waiting|active|cancel|abgebrochen|storn|refund|erstattet|fail|fehlgeschlagen|revert|revers|expired|abgelaufen|declined|rejected|abgelehnt|offen|ausstehend|bearbeitung|protected|hold|^open$|delivering|in delivery|on the way|unterwegs|awaiting|wartet|listed|(on|for) sale|zum verkauf|eingestellt|in progress|queued|returned|zurückgegeben|disput|gesperrt|locked|失败|取消|退款|等待/i;
+const FINISHED = /^(completed?|success(ful)?|succeeded|finished|done|paid|delivered|received|sold|bought|purchased|released|verified|closed|accepted|ok|abgeschlossen|erfolgreich|fertig|erledigt|bezahlt|geliefert|zugestellt|erhalten|abgewickelt|verkauft|gekauft|交易成功|已完成|完成|成功)$/i;
 
 /** true für abgeschlossen, false für offen oder abgebrochen, null für Unbekanntes. */
 export const isFinished = (text) => (UNFINISHED.test(text) ? false : FINISHED.test(text.trim()) ? true : null);
